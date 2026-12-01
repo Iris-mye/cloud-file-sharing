@@ -1,0 +1,7 @@
+services:
+  backend:
+    image: crpi-a7zyuyoxgdigxht8.cn-beijing.personal.cr.aliyuncs.com/cpabe/backend:v1
+  frontend:
+    image: crpi-a7zyuyoxgdigxht8.cn-beijing.personal.cr.aliyuncs.com/cpabe/frontend:v1
+  key-service:
+    image: crpi-a7zyuyoxgdigxht8.cn-beijing.personal.cr.aliyuncs.com/cpabe/key-service:v1

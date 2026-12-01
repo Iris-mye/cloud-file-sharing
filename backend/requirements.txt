@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+pydantic
+sqlalchemy
+pymysql
+python-dotenv
+python-jose[cryptography]
+passlib[bcrypt]
+oss2
+pycryptodome
+python-multipart
+alembic
+# Charm-Crypto official Python 3.11-compatible BSW07 implementation
