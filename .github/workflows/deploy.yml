@@ -25,6 +25,8 @@ jobs:
           context: ./${{ matrix.service }}
           platforms: linux/amd64
           push: true
+          provenance: false
+          sbom: false
           tags: |
             ${{ secrets.ACR_REGISTRY }}/cpabe/${{ matrix.service }}:${{ github.ref_name }}
             ${{ secrets.ACR_REGISTRY }}/cpabe/${{ matrix.service }}:latest
