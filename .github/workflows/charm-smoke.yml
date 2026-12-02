@@ -70,6 +70,6 @@ jobs:
               print("unauthorized:", cp.decrypt(pk, bad, ct) == msg, "(期望 False)")
           except Exception as e:
               print("unauthorized raised:", type(e).__name__)
-          pk2, sk2, ct2 = (bytesToObject(objectToBytes(x), g) for x in (pk, sk, ct))
+          pk2, sk2, ct2 = (bytesToObject(objectToBytes(x, g), g) for x in (pk, sk, ct))
           print("serialize:", cp.decrypt(pk2, sk2, ct2) == msg)
           PY
