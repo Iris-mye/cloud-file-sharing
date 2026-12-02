@@ -63,7 +63,7 @@ jobs:
           pk, mk = cp.setup()
           sk = cp.keygen(pk, mk, ["ONE", "TWO", "THREE"])
           msg = g.random(GT)
-          ct = cp.encrypt(pk, "ONE and TWO", msg)
+          ct = cp.encrypt(pk, msg, "ONE and TWO")
           print("authorized:", cp.decrypt(pk, sk, ct) == msg)
           bad = cp.keygen(pk, mk, ["ONE", "FOUR"])
           try:
