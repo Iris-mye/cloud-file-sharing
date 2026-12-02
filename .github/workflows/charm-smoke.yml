@@ -11,7 +11,37 @@ jobs:
           echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-check-valid
           apt-get update
           apt-get install -y --no-install-recommends \
-            git build-essential flex bison m4 libgmp-dev libssl-dev ca-certificates
+            git build-essential flex bison m4 wget libgmp-dev libssl-dev ca-certificates
+          apt-get install -y libpbc-dev || echo "APT_PBC_UNAVAILABLE"
+
+      - name: ensure pbc
+        run: |
+          set -x
+          if [ -f /usr/include/pbc/pbc.h ] || [ -f /usr/local/include/pbc/pbc.h ]; then
+            echo "PBC_ALREADY_INSTALLED"; exit 0
+          fi
+          cd /tmp
+          ok=0
+          for u in \
+            https://crypto.stanford.edu/pbc/files/pbc-0.5.14.tar.gz \
+            https://raw.githubusercontent.com/JHUISI/charm/dev/deps/pbc-0.5.14.tar.gz \
+            https://github.com/JHUISI/charm/raw/dev/deps/pbc-0.5.14.tar.gz \
+            https://github.com/encryptogroup/pbc/archive/refs/tags/v0.5.14.tar.gz
+          do
+            echo "TRY $u"
+            if wget -q --timeout=30 "$u" -O pbc.tar.gz; then ok=1; break; fi
+          done
+          [ "$ok" = "1" ] || { echo "ALL_DOWNLOADS_FAILED"; exit 1; }
+          ls -l pbc.tar.gz
+          tar xf pbc.tar.gz
+          dir=$(ls -d pbc*/ | head -1)
+          cd "$dir"
+          ./configure --prefix=/usr/local
+          make -j"$(nproc)"
+          make install
+          ldconfig
+          ls -l /usr/local/include/pbc/pbc.h
+
       - name: build charm
         run: |
           git clone --depth 1 https://github.com/JHUISI/charm.git /tmp/charm
@@ -20,6 +50,8 @@ jobs:
           git checkout b2db00be7adf681c6bc35d35be3682ba047b3577
           ./configure.sh
           pip install .
+          python -c "import charm; print('CHARM_OK', charm.__file__)"
+
       - name: roundtrip
         run: |
           python - <<'PY'
