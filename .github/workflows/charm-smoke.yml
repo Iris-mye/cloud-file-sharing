@@ -7,6 +7,8 @@ jobs:
     steps:
       - name: deps
         run: |
+          sed -i 's|deb.debian.org|archive.debian.org|g; /bullseye-updates/d' /etc/apt/sources.list
+          echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-check-valid
           apt-get update
           apt-get install -y --no-install-recommends \
             git build-essential flex bison m4 libgmp-dev libssl-dev ca-certificates
