@@ -246,14 +246,20 @@ class CpabeAuthority:
         os.replace(temp, path)
 
     def _load_private_payload(self, private_key: str) -> dict:
+        text = (private_key or "").strip()
+        candidates = [text]
         try:
-            raw = base64.b64decode(private_key, validate=True)
-            payload = json.loads(raw.decode("utf-8"))
-        except Exception as exc:
-            raise CpabeError("私钥格式不合法") from exc
-        if not isinstance(payload, dict):
-            raise CpabeError("私钥格式不合法")
-        return payload
+            candidates.insert(0, base64.b64decode(text, validate=True).decode("utf-8"))
+        except Exception:
+            pass
+        for candidate in candidates:
+            try:
+                payload = json.loads(candidate)
+            except Exception:
+                continue
+            if isinstance(payload, dict):
+                return payload
+        raise CpabeError("私钥格式不合法")
 
 
 def _b64_text(data: bytes) -> str:
