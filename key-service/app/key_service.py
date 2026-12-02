@@ -1,8 +1,12 @@
 import base64
-import json
-from datetime import datetime, timezone
-from typing import Any
 
+from app.cpabe import (
+    AES_KEY_SIZE,
+    CpabeAttributeMismatchError,
+    CpabeError,
+    CpabeNotReadyError,
+    authority,
+)
 from app.schemas import (
     AesDecryptRequest,
     AesEncryptRequest,
@@ -18,114 +22,88 @@ from app.schemas import (
 
 
 class KeyServiceOperationError(Exception):
-    """Raised when a mock key operation receives invalid data."""
+    """Raised when a CP-ABE key operation cannot be completed."""
+
+
+class KeyServiceAccessDeniedError(KeyServiceOperationError):
+    """Raised when attributes cannot satisfy the ciphertext policy."""
 
 
 def issue_user_private_key(request: UserKeyRequest) -> PrivateKeyResponse:
-    """Issue a deterministic mock private key with a uid watermark."""
-    payload = {
-        "mode": "mock",
-        "uid": request.user_id,
-        "attributes": request.attributes,
-    }
-    return PrivateKeyResponse(private_key=_encode_json(payload))
+    """Issue one real BSW07 private key with an embedded uid attribute."""
+    private_key = _call(lambda: authority().keygen(request.user_id, request.attributes))
+    return PrivateKeyResponse(private_key=private_key)
 
 
 def encrypt_aes_key(request: AesEncryptRequest) -> CiphertextResponse:
-    """Encode and wrap an AES-256 key with the requested policy."""
+    """Encrypt an AES-256 key under a CP-ABE access policy."""
     aes_key = _decode_base64(request.aes_key)
-    _validate_aes_key(aes_key)
-    payload = {
-        "mode": "mock",
-        "access_policy": request.access_policy,
-        "aes_key": request.aes_key,
-    }
-    return CiphertextResponse(ciphertext=_encode_json(payload))
+    if len(aes_key) != AES_KEY_SIZE:
+        raise KeyServiceOperationError("AES密钥必须为256位")
+    ciphertext = _call(lambda: authority().encrypt_key(aes_key, request.access_policy))
+    return CiphertextResponse(ciphertext=_encode_base64(ciphertext))
 
 
 def decrypt_aes_key(request: AesDecryptRequest) -> AesKeyResponse:
-    """Recover an AES key from mock ciphertext and a tracked private key."""
-    _read_private_key_payload(request.private_key)
-    return _extract_mock_aes_key(request.ciphertext)
+    """Decrypt an AES key with a user private key."""
+    payload = _decode_base64(request.ciphertext)
+    aes_key = _call(lambda: authority().decrypt_key(payload, request.private_key))
+    return AesKeyResponse(aes_key=_encode_base64(aes_key))
 
 
 def admin_decrypt_aes_key(request: AdminDecryptRequest) -> AesKeyResponse:
-    """Recover an AES key without a user private key for admin recovery."""
-    return _extract_mock_aes_key(request.ciphertext)
+    """Recover an AES key through the administrator branch."""
+    payload = _decode_base64(request.ciphertext)
+    aes_key = _call(lambda: authority().admin_decrypt_key(payload))
+    return AesKeyResponse(aes_key=_encode_base64(aes_key))
 
 
 def trace_private_key(private_key: str) -> KeyTraceResponse:
-    """Extract the uid watermark from a serialized private key."""
-    payload = _read_private_key_payload(private_key)
-    user_id = payload.get("uid")
+    """Resolve the uid watermark embedded in a private key."""
+    user_id = _call(lambda: authority().trace(private_key))
     if not isinstance(user_id, int) or user_id <= 0:
         raise KeyServiceOperationError("私钥中未找到有效追踪UID")
     return KeyTraceResponse(user_id=user_id)
 
 
 def system_info() -> SystemInfoResponse:
-    """Return stable mock authority metadata."""
+    """Return public authority metadata."""
+    public_key = authority().public_key_text()
     return SystemInfoResponse(
-        public_key="MOCK_CPABE_PUBLIC_KEY",
+        public_key=f"{public_key[:48]}...",
         master_key_masked="仅保存在密钥服务端",
-        initialized_at=datetime.now(timezone.utc),
-        pairing_group="MOCK_BN254",
+        initialized_at=authority().initialized_at(),
+        pairing_group=authority()._group_name,
     )
 
 
 def reveal_master_key() -> MasterKeyResponse:
-    """Do not expose mock master-key material."""
+    """Do not expose master-key material over the API."""
     return MasterKeyResponse(master_key="MSK仅保存在密钥服务端")
 
 
-def _read_private_key_payload(private_key: str) -> dict[str, Any]:
-    payload = _decode_json(private_key)
-    if payload.get("mode") != "mock":
-        raise KeyServiceOperationError("不支持的私钥格式")
-    return payload
+def initialize_authority() -> None:
+    """Create the global CP-ABE keys on service startup."""
+    authority().setup()
 
 
-def _extract_mock_aes_key(ciphertext: str) -> AesKeyResponse:
-    payload = _decode_json(ciphertext)
-    if payload.get("mode") != "mock":
-        raise KeyServiceOperationError("不支持的AES密钥密文格式")
-    aes_key_text = payload.get("aes_key")
-    if not isinstance(aes_key_text, str):
-        raise KeyServiceOperationError("AES密钥密文格式不合法")
-    _validate_aes_key(_decode_base64(aes_key_text))
-    return AesKeyResponse(aes_key=aes_key_text)
-
-
-def _validate_aes_key(aes_key: bytes) -> None:
-    if len(aes_key) != 32:
-        raise KeyServiceOperationError("AES密钥必须为256位")
-
-
-def _encode_json(payload: dict[str, Any]) -> str:
-    raw = json.dumps(
-        payload,
-        ensure_ascii=False,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return base64.b64encode(raw).decode("ascii")
-
-
-def _decode_json(value: str) -> dict[str, Any]:
+def _call(operation):
     try:
-        raw = base64.b64decode(value, validate=True)
-    except ValueError:
-        raw = value.encode("utf-8")
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exception:
-        raise KeyServiceOperationError("密文或私钥文本格式不合法") from exception
-    if not isinstance(payload, dict):
-        raise KeyServiceOperationError("密文或私钥结构不合法")
-    return payload
+        return operation()
+    except CpabeAttributeMismatchError as exc:
+        raise KeyServiceAccessDeniedError(str(exc)) from exc
+    except CpabeNotReadyError as exc:
+        raise KeyServiceOperationError(str(exc)) from exc
+    except CpabeError as exc:
+        raise KeyServiceOperationError(str(exc)) from exc
 
 
 def _decode_base64(value: str) -> bytes:
     try:
         return base64.b64decode(value, validate=True)
-    except ValueError as exception:
-        raise KeyServiceOperationError("Base64数据格式不合法") from exception
+    except ValueError as exc:
+        raise KeyServiceOperationError("Base64数据格式不合法") from exc
+
+
+def _encode_base64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
