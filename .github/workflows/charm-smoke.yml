@@ -3,15 +3,23 @@ on: workflow_dispatch
 jobs:
   test:
     runs-on: ubuntu-latest
+    container: python:3.10-bullseye
     steps:
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y libgmp-dev libssl-dev flex bison
-          pip install "git+https://github.com/JHUISI/charm.git@b2db00be7adf681c6bc35d35be3682ba047b3577"
-      - run: |
+      - name: deps
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git build-essential flex bison m4 libgmp-dev libssl-dev ca-certificates
+      - name: build charm
+        run: |
+          git clone --depth 1 https://github.com/JHUISI/charm.git /tmp/charm
+          cd /tmp/charm
+          git fetch --depth 1 origin b2db00be7adf681c6bc35d35be3682ba047b3577
+          git checkout b2db00be7adf681c6bc35d35be3682ba047b3577
+          ./configure.sh
+          pip install .
+      - name: roundtrip
+        run: |
           python - <<'PY'
           from charm.toolbox.pairinggroup import PairingGroup, GT
           from charm.schemes.abenc.abenc_bsw07 import CPabe_BSW07
