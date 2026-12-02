@@ -1,0 +1,33 @@
+name: charm-smoke
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev libssl-dev flex bison
+          pip install "git+https://github.com/JHUISI/charm.git@b2db00be7adf681c6bc35d35be3682ba047b3577"
+      - run: |
+          python - <<'PY'
+          from charm.toolbox.pairinggroup import PairingGroup, GT
+          from charm.schemes.abenc.abenc_bsw07 import CPabe_BSW07
+          from charm.core.engine.util import objectToBytes, bytesToObject
+          g = PairingGroup("SS512")
+          cp = CPabe_BSW07(g)
+          pk, mk = cp.setup()
+          sk = cp.keygen(pk, mk, ["ONE", "TWO", "THREE"])
+          msg = g.random(GT)
+          ct = cp.encrypt(pk, "ONE and TWO", msg)
+          print("authorized:", cp.decrypt(pk, sk, ct) == msg)
+          bad = cp.keygen(pk, mk, ["ONE", "FOUR"])
+          try:
+              print("unauthorized:", cp.decrypt(pk, bad, ct) == msg, "(期望 False)")
+          except Exception as e:
+              print("unauthorized raised:", type(e).__name__)
+          pk2, sk2, ct2 = (bytesToObject(objectToBytes(x), g) for x in (pk, sk, ct))
+          print("serialize:", cp.decrypt(pk2, sk2, ct2) == msg)
+          PY
