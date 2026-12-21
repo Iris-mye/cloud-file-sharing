@@ -1,4 +1,4 @@
-FROM docker.m.daocloud.io/library/python:3.10-bullseye
+FROM python:3.10-bullseye
 
 ENV PIP_ROOT_USER_ACTION=ignore
 
