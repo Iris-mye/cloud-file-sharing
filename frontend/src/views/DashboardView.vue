@@ -3,6 +3,7 @@ import {
   Download,
   Files,
   List,
+  Lock,
   Refresh,
   UploadFilled,
   User,
@@ -59,137 +60,131 @@ function operationLabel(type) {
   return OPERATION_META[type]?.label || type
 }
 
+function activityTone(type) {
+  if (type === 'UPLOAD' || type === 'ADMIN_RESTORE_ATTR') return 'is-success'
+  if (type === 'ADMIN_REVOKE_ATTR' || type === 'ADMIN_DISABLE_USER') return 'is-warning'
+  if (type === 'ADMIN_DELETE_FILE') return 'is-danger'
+  return 'is-primary'
+}
+
 onMounted(loadDashboard)
 </script>
 
 <template>
-  <div class="page-stack">
+  <div class="n-page-stack">
     <PageHeader
+      eyebrow="Workspace overview"
       :title="`你好，${auth.user.value?.username || '用户'}`"
-      caption="查看文件空间和近期操作"
+      caption="查看文件空间、访问身份和近期操作"
     >
       <el-button :icon="Refresh" :loading="loading" @click="loadDashboard">刷新</el-button>
+      <el-button type="primary" :icon="UploadFilled" @click="router.push('/files')">
+        上传文件
+      </el-button>
     </PageHeader>
 
-    <section class="metric-grid">
-      <article class="metric-card metric-green">
-        <div class="metric-icon"><el-icon><Files /></el-icon></div>
-        <div>
-          <span>系统文件</span>
-          <strong>{{ files.length }}</strong>
+    <section class="n-stats-grid">
+      <article class="n-stat-card">
+        <span class="n-stat-icon"><el-icon><Files /></el-icon></span>
+        <div class="n-stat-main">
+          <span>可访问文件</span>
+          <div class="n-stat-value">
+            <strong>{{ files.length }}</strong>
+            <small>按属性实时计算</small>
+          </div>
         </div>
       </article>
-      <article class="metric-card metric-blue">
-        <div class="metric-icon"><el-icon><List /></el-icon></div>
-        <div>
+      <article class="n-stat-card">
+        <span class="n-stat-icon is-green"><el-icon><List /></el-icon></span>
+        <div class="n-stat-main">
           <span>操作记录</span>
-          <strong>{{ logs.length }}</strong>
+          <div class="n-stat-value">
+            <strong>{{ logs.length }}</strong>
+            <small>已写入审计日志</small>
+          </div>
         </div>
       </article>
-      <article class="metric-card metric-amber">
-        <div class="metric-icon"><el-icon><Download /></el-icon></div>
-        <div>
+      <article class="n-stat-card">
+        <span class="n-stat-icon is-amber"><el-icon><Download /></el-icon></span>
+        <div class="n-stat-main">
           <span>下载次数</span>
-          <strong>{{ downloadCount }}</strong>
+          <div class="n-stat-value">
+            <strong>{{ downloadCount }}</strong>
+            <small>来自当前审计记录</small>
+          </div>
         </div>
       </article>
     </section>
 
-    <section class="dashboard-grid" v-loading="loading">
-      <article class="surface-panel identity-panel">
-        <header class="panel-heading">
+    <section class="n-dashboard-grid" v-loading="loading">
+      <article class="n-panel">
+        <header class="n-panel-head">
           <div>
-            <span class="panel-kicker">ACCESS IDENTITY</span>
-            <h2>我的属性</h2>
-          </div>
-          <el-icon><User /></el-icon>
-        </header>
-        <section class="identity-group">
-          <header class="identity-group-heading">
-            <strong>基础属性</strong>
-            <span>只读</span>
-          </header>
-          <div class="attribute-list">
-            <div
-              v-for="item in attributeProfile.base_attributes"
-              :key="item.attr_key"
-              class="attribute-row"
-            >
-              <span>{{ item.attr_label }}</span>
-              <strong>{{ item.attr_value || '未设置' }}</strong>
+            <div class="n-panel-title">
+              <h2>我的属性</h2>
+              <span>READ ONLY</span>
             </div>
+            <p>访问身份由管理员维护，变更后实时生效</p>
           </div>
-        </section>
-        <section class="identity-group">
-          <header class="identity-group-heading">
+          <el-icon class="n-panel-mark"><User /></el-icon>
+        </header>
+        <div class="n-attr-list">
+          <div
+            v-for="item in attributeProfile.base_attributes"
+            :key="item.attr_key"
+            class="n-attr-row"
+          >
+            <span>{{ item.attr_label }}</span>
+            <strong>{{ item.attr_value || '未设置' }}</strong>
+          </div>
+        </div>
+        <div class="n-attr-extra">
+          <div class="n-attr-extra-head">
             <strong>附加属性</strong>
-            <span>只读</span>
-          </header>
-          <div v-if="visibleExtraAttributes.length" class="extra-attribute-list">
+            <span>{{ visibleExtraAttributes.length }} 项生效</span>
+          </div>
+          <div v-if="visibleExtraAttributes.length" class="n-attr-chips">
             <div
               v-for="item in visibleExtraAttributes"
               :key="`${item.attr_key}:${item.attr_value}`"
-              class="extra-attribute-item"
+              class="n-attr-chip"
             >
-              <span class="extra-attribute-label">{{ item.attr_label }}</span>
+              <span>{{ item.attr_label }}</span>
               <strong>{{ item.attr_value }}</strong>
             </div>
           </div>
-          <p v-else class="empty-inline">暂未分配附加属性</p>
-        </section>
-        <div class="identity-actions">
-          <el-button type="primary" :icon="UploadFilled" @click="router.push('/files')">
-            上传文件
-          </el-button>
-          <el-button @click="router.push('/logs')">查看日志</el-button>
+          <div v-else class="n-empty-inline">暂未分配附加属性</div>
         </div>
       </article>
 
-      <article class="surface-panel recent-activity">
-        <header class="panel-heading">
+      <article class="n-panel">
+        <header class="n-panel-head">
           <div>
-            <span class="panel-kicker">RECENT ACTIVITY</span>
-            <h2>最近操作</h2>
+            <div class="n-panel-title">
+              <h2>最近操作</h2>
+              <span>ACTIVITY</span>
+            </div>
+            <p>最近的登录、上传、下载与属性变更</p>
           </div>
-          <el-button text type="primary" @click="router.push('/logs')">全部日志</el-button>
+          <el-button text @click="router.push('/logs')">全部日志</el-button>
         </header>
-        <div v-if="recentLogs.length" class="activity-list">
-          <div v-for="log in recentLogs" :key="log.log_id" class="activity-item">
-            <span class="activity-dot" />
-            <div>
+        <div v-if="recentLogs.length" class="n-activity-list">
+          <div v-for="log in recentLogs" :key="log.log_id" class="n-activity-item">
+            <span class="n-activity-dot" :class="activityTone(log.operation_type)" />
+            <div class="n-activity-copy">
               <strong>{{ operationLabel(log.operation_type) }}</strong>
-              <span>{{ log.remark || `目标 ID ${log.target_id ?? '—'}` }}</span>
+              <p>{{ log.remark || `目标 ID ${log.target_id ?? '—'}` }}</p>
             </div>
             <time>{{ formatDateTime(log.operation_time) }}</time>
           </div>
         </div>
-        <el-empty v-else description="暂无操作记录" :image-size="70" />
-      </article>
-    </section>
-
-    <section class="surface-panel recent-files-panel">
-      <header class="panel-heading">
-        <div>
-          <span class="panel-kicker">LATEST FILES</span>
-          <h2>最近文件</h2>
+        <div v-else class="n-empty">
+          <div>
+            <strong>暂无操作记录</strong>
+            <span>完成上传或访问操作后会显示在这里</span>
+          </div>
         </div>
-        <el-button text type="primary" @click="router.push('/files')">文件空间</el-button>
-      </header>
-      <div v-if="recentFiles.length" class="recent-file-list">
-        <button
-          v-for="file in recentFiles"
-          :key="file.id"
-          type="button"
-          class="recent-file-row"
-          @click="router.push('/files')"
-        >
-          <span class="recent-file-icon"><el-icon><Files /></el-icon></span>
-          <span class="recent-file-name">{{ file.file_name }}</span>
-          <span class="recent-file-policy">{{ file.access_policy }}</span>
-          <time>{{ formatDateTime(file.upload_time) }}</time>
-        </button>
-      </div>
-      <el-empty v-else description="暂无文件" :image-size="70" />
+      </article>
     </section>
   </div>
 </template>

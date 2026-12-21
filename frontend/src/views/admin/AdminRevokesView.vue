@@ -1,60 +1,95 @@
 <script setup>
-import { Refresh, Search } from '@element-plus/icons-vue'
+import {
+  CircleCheck,
+  Refresh,
+  Search,
+  UserFilled,
+  Warning,
+} from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import PageHeader from '@/components/PageHeader.vue'
-import { listUsers } from '@/api/admin'
-import { revokeUserAttribute } from '@/api/revoke'
+import {
+  listAttributeRevocations,
+  restoreUserAttribute,
+} from '@/api/revoke'
 import { formatDateTime } from '@/utils/format'
 
-const users = ref([])
+const revocations = ref([])
 const loading = ref(false)
-const revokingKey = ref('')
-const filterUserId = ref(null)
+const restoringId = ref(null)
 const keyword = ref('')
+const attributeFilter = ref('all')
+const currentPage = ref(1)
+const pageSize = 10
 
 const assignedAttributes = computed(() =>
-  users.value.flatMap((user) =>
-    (user.extra_attributes || []).map((attribute) => ({
-      key: `${user.id}:${attribute.attr_key}:${attribute.attr_value}`,
-      user_id: user.id,
-      username: user.username,
-      attr_key: attribute.attr_key,
-      attr_value: attribute.attr_value,
-      create_time: attribute.create_time,
-      revoked: attribute.is_revoked,
-    })),
-  ),
+  revocations.value.map((record) => ({
+    key: `revoke-${record.id}`,
+    revoke_id: record.id,
+    user_id: record.user_id,
+    username: record.username,
+    attr_key: record.attr_key,
+    attr_value: record.attr_value,
+    revoke_time: record.revoke_time,
+    revoke_admin_username: record.revoke_admin_username,
+    revoked: Boolean(record.is_revoked),
+  })),
+)
+const affectedUserCount = computed(
+  () => new Set(assignedAttributes.value.map((attribute) => attribute.user_id)).size,
+)
+const adminCount = computed(
+  () => new Set(
+    assignedAttributes.value
+      .map((attribute) => attribute.revoke_admin_username)
+      .filter(Boolean),
+  ).size,
 )
 const filteredAttributes = computed(() => {
   const query = keyword.value.trim().toLowerCase()
   return assignedAttributes.value.filter((attribute) => {
-    const matchesUser = !filterUserId.value || attribute.user_id === filterUserId.value
+    const matchesType =
+      attributeFilter.value === 'all' || attribute.attr_key === attributeFilter.value
     const matchesKeyword =
       !query ||
-      [attribute.username, String(attribute.user_id), attribute.attr_key, attribute.attr_value]
-        .some((value) => value.toLowerCase().includes(query))
-    return matchesUser && matchesKeyword
+      [
+        attribute.username,
+        String(attribute.user_id),
+        attribute.attr_key,
+        attribute.attr_value,
+        attribute.revoke_admin_username,
+      ]
+        .some((value) => String(value || '').toLowerCase().includes(query))
+    return matchesType && matchesKeyword
   })
+})
+const pageAttributes = computed(() => {
+  const start = (currentPage.value - 1) * pageSize
+  return filteredAttributes.value.slice(start, start + pageSize)
+})
+
+watch([keyword, attributeFilter], () => {
+  currentPage.value = 1
 })
 
 async function loadData() {
   loading.value = true
   try {
-    users.value = await listUsers()
+    revocations.value = await listAttributeRevocations()
   } finally {
     loading.value = false
   }
 }
 
-async function revokeAttribute(attribute) {
+async function restoreAttribute(attribute) {
   try {
     await ElMessageBox.confirm(
-      `确定撤销“${attribute.username}”的附加属性“${attributeLabel(attribute.attr_key)}：${attribute.attr_value}”？撤销不会修改用户 sk。`,
-      '撤销附加属性',
+      `确定恢复“${attribute.username}”的附加属性“${attributeLabel(attribute.attr_key)}：${attribute.attr_value}”？恢复后该属性将重新参与文件访问策略校验。`,
+      '恢复附加属性',
       {
-        confirmButtonText: '确认撤销',
+        confirmButtonText: '确认恢复',
         cancelButtonText: '取消',
         type: 'warning',
       },
@@ -63,17 +98,13 @@ async function revokeAttribute(attribute) {
     return
   }
 
-  revokingKey.value = attribute.key
+  restoringId.value = attribute.revoke_id
   try {
-    await revokeUserAttribute({
-      user_id: attribute.user_id,
-      attr_key: attribute.attr_key,
-      attr_value: attribute.attr_value,
-    })
-    ElMessage.success('附加属性已撤销')
+    await restoreUserAttribute(attribute.revoke_id)
+    ElMessage.success('附加属性已恢复')
     await loadData()
   } finally {
-    revokingKey.value = ''
+    restoringId.value = null
   }
 }
 
@@ -81,121 +112,207 @@ function attributeLabel(key) {
   return { proj: '项目标签', secret: '保密标签' }[key] || key
 }
 
-function revokeRowClassName({ row }) {
-  return row.revoked ? 'is-revoked-row' : ''
-}
-
 onMounted(loadData)
 </script>
 
 <template>
-  <div class="page-stack">
-    <PageHeader title="属性撤销" caption="集中管理用户已分配的项目与保密附加属性">
+  <div class="n-page-stack">
+    <PageHeader
+      eyebrow="Administration"
+      title="属性撤销与恢复"
+      caption="查看真实撤销记录，并在确认后恢复用户附加属性。"
+    >
       <el-button :icon="Refresh" :loading="loading" @click="loadData">刷新</el-button>
     </PageHeader>
 
-    <section class="surface-panel table-panel">
-      <div class="table-toolbar">
-        <div class="toolbar-filters">
+    <section class="n-callout is-warning n-revoke-note">
+      <span class="n-callout-icon">
+        <el-icon><Warning /></el-icon>
+      </span>
+      <div>
+        <strong>属性状态直接影响文件解密结果</strong>
+        <p>撤销后属性立即失效；恢复成功后属性重新进入有效集合，并参与后续策略校验。</p>
+      </div>
+    </section>
+
+    <section class="n-stats-grid">
+      <article class="n-stat-card">
+        <span class="n-stat-icon"><el-icon><Warning /></el-icon></span>
+        <div class="n-stat-main">
+          <span>撤销记录</span>
+          <div class="n-stat-value">
+            <strong>{{ assignedAttributes.length }}</strong>
+            <small>当前有效撤销记录</small>
+          </div>
+        </div>
+      </article>
+      <article class="n-stat-card">
+        <span class="n-stat-icon is-green"><el-icon><UserFilled /></el-icon></span>
+        <div class="n-stat-main">
+          <span>涉及用户</span>
+          <div class="n-stat-value">
+            <strong>{{ affectedUserCount }}</strong>
+            <small>被撤销属性的用户</small>
+          </div>
+        </div>
+      </article>
+      <article class="n-stat-card">
+        <span class="n-stat-icon is-red"><el-icon><CircleCheck /></el-icon></span>
+        <div class="n-stat-main">
+          <span>操作管理员</span>
+          <div class="n-stat-value">
+            <strong>{{ adminCount }}</strong>
+            <small>执行撤销的管理员</small>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="n-panel">
+      <header class="n-panel-head">
+        <div>
+          <div class="n-panel-title">
+            <h2>撤销记录</h2>
+            <span>{{ filteredAttributes.length }} REVOCATIONS</span>
+          </div>
+          <p>每条记录携带真实 revoke_id，可直接执行恢复</p>
+        </div>
+        <div class="n-toolbar">
           <el-input
             v-model="keyword"
             :prefix-icon="Search"
             placeholder="搜索用户、ID 或附加属性"
             clearable
-            class="table-search"
+            class="n-search"
           />
-          <el-select
-            v-model="filterUserId"
-            clearable
-            placeholder="按用户筛选"
-            class="operation-filter"
-          >
-            <el-option
-              v-for="user in users"
-              :key="user.id"
-              :label="user.username"
-              :value="user.id"
-            />
-          </el-select>
+          <span class="n-count">共 {{ filteredAttributes.length }} 项</span>
         </div>
-        <span class="record-count">共 {{ filteredAttributes.length }} 个附加属性</span>
+      </header>
+
+      <div class="n-tabs">
+        <button
+          type="button"
+          class="n-tab"
+          :class="{ 'is-active': attributeFilter === 'all' }"
+          @click="attributeFilter = 'all'"
+        >
+          全部记录
+        </button>
+        <button
+          type="button"
+          class="n-tab"
+          :class="{ 'is-active': attributeFilter === 'proj' }"
+          @click="attributeFilter = 'proj'"
+        >
+          项目标签
+        </button>
+        <button
+          type="button"
+          class="n-tab"
+          :class="{ 'is-active': attributeFilter === 'secret' }"
+          @click="attributeFilter = 'secret'"
+        >
+          保密标签
+        </button>
       </div>
 
-      <div class="table-shell revoke-table-shell">
+      <div class="n-table-desktop">
         <el-table
           v-loading="loading"
-          :data="filteredAttributes"
+          :data="pageAttributes"
           row-key="key"
-          :row-class-name="revokeRowClassName"
-          empty-text="暂无已分配附加属性"
-          class="data-table revoke-table"
+          empty-text="暂无撤销记录"
+          class="data-table n-admin-table n-revoke-table"
         >
-          <el-table-column prop="username" label="用户名称" width="125" />
-          <el-table-column prop="user_id" label="用户 ID" width="90" />
-          <el-table-column label="属性类型" width="112">
-            <template #default="{ row }">{{ attributeLabel(row.attr_key) }}</template>
-          </el-table-column>
-          <el-table-column label="属性值" width="170">
+          <el-table-column label="用户" min-width="150">
             <template #default="{ row }">
-              {{ row.attr_value }}
-              <span v-if="row.revoked" class="revoked-suffix">【已撤销】</span>
+              <div class="n-identity-copy">
+                <strong>{{ row.username }}</strong>
+                <span>ID {{ row.user_id }}</span>
+              </div>
             </template>
           </el-table-column>
-          <el-table-column label="分配时间" width="160">
-            <template #default="{ row }">{{ formatDateTime(row.create_time) }}</template>
+          <el-table-column label="属性类型" width="120">
+            <template #default="{ row }">
+              <span class="n-attribute-type-tag">{{ attributeLabel(row.attr_key) }}</span>
+            </template>
           </el-table-column>
-          <el-table-column label="操作" width="105" align="center">
+          <el-table-column label="属性值" min-width="160">
+            <template #default="{ row }">
+              <code class="attribute-value-code">{{ row.attr_value }}</code>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="104">
+            <template #default>
+              <span class="n-status is-danger">已撤销</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="撤销时间" min-width="160">
+            <template #default="{ row }">{{ formatDateTime(row.revoke_time) }}</template>
+          </el-table-column>
+          <el-table-column label="撤销人" min-width="120">
+            <template #default="{ row }">{{ row.revoke_admin_username || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="110" align="right">
             <template #default="{ row }">
               <el-button
-                v-if="!row.revoked"
-                type="danger"
+                type="success"
                 text
-                :loading="revokingKey === row.key"
-                @click="revokeAttribute(row)"
+                :icon="CircleCheck"
+                :loading="restoringId === row.revoke_id"
+                @click="restoreAttribute(row)"
               >
-                撤销
+                恢复
               </el-button>
-              <span v-else class="revoked-label">已撤销</span>
             </template>
           </el-table-column>
         </el-table>
       </div>
 
-      <div class="revoke-mobile-list">
+      <div class="n-admin-mobile-list">
         <article
-          v-for="attribute in filteredAttributes"
+          v-for="attribute in pageAttributes"
           :key="attribute.key"
-          class="revoke-mobile-card"
-          :class="{ 'is-revoked-card': attribute.revoked }"
+          class="n-admin-mobile-card"
+          :class="{ 'is-revoked': attribute.revoked }"
         >
-          <div class="user-mobile-heading">
+          <div class="n-admin-mobile-head">
             <div>
               <strong>{{ attribute.username }}</strong>
-              <span class="mobile-user-id">用户 ID {{ attribute.user_id }}</span>
+              <span>用户 ID {{ attribute.user_id }} · {{ formatDateTime(attribute.revoke_time) }}</span>
             </div>
-            <el-tag :type="attribute.revoked ? 'info' : 'warning'" effect="light">
-              {{ attribute.revoked ? '已撤销' : '生效中' }}
-            </el-tag>
+            <span class="n-status is-danger">已撤销</span>
           </div>
-          <div class="revoke-mobile-attribute">
-            {{ attributeLabel(attribute.attr_key) }}：{{ attribute.attr_value }}
-            <span v-if="attribute.revoked" class="revoked-suffix">【已撤销】</span>
+          <div class="n-revoke-mobile-value">
+            {{ attributeLabel(attribute.attr_key) }} = {{ attribute.attr_value }}
           </div>
-          <div class="user-mobile-meta">
-            <span>分配于</span>
-            <time>{{ formatDateTime(attribute.create_time) }}</time>
+          <div class="n-admin-mobile-actions">
+            <el-button
+              type="success"
+              plain
+              :loading="restoringId === attribute.revoke_id"
+              @click="restoreAttribute(attribute)"
+            >
+              恢复附加属性
+            </el-button>
+            <span class="n-muted-cell">
+              撤销人：{{ attribute.revoke_admin_username || '—' }}
+            </span>
           </div>
-          <el-button
-            v-if="!attribute.revoked"
-            type="danger"
-            plain
-            :loading="revokingKey === attribute.key"
-            @click="revokeAttribute(attribute)"
-          >
-            撤销附加属性
-          </el-button>
         </article>
       </div>
+
+      <footer class="n-table-footer">
+        <span>显示 {{ pageAttributes.length }} / {{ filteredAttributes.length }} 条撤销记录</span>
+        <el-pagination
+          v-model:current-page="currentPage"
+          background
+          layout="prev, pager, next"
+          :page-size="pageSize"
+          :total="filteredAttributes.length"
+          hide-on-single-page
+        />
+      </footer>
     </section>
   </div>
 </template>

@@ -6,10 +6,10 @@ import {
   Notebook,
   Odometer,
   Setting,
-  Warning,
   UserFilled,
+  Warning,
 } from '@element-plus/icons-vue'
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { useAuth } from '@/stores/auth'
@@ -17,62 +17,56 @@ import { useAuth } from '@/stores/auth'
 const emit = defineEmits(['navigate'])
 const route = useRoute()
 const auth = useAuth()
-const activePath = computed(() => route.path)
 
 defineProps({
   collapsed: Boolean,
 })
 
-watch(
-  () => route.path,
-  () => emit('navigate'),
-)
+const groups = computed(() => {
+  const workspaceItems = [
+    { to: '/dashboard', label: '仪表盘', icon: Odometer },
+    { to: '/files', label: '文件空间', icon: Files },
+    { to: '/logs', label: '我的日志', icon: Notebook },
+  ]
+  const adminItems = [
+    { to: '/admin/system', label: '系统初始化', icon: Setting },
+    { to: '/admin/users', label: '用户管理', icon: UserFilled },
+    { to: '/admin/revokes', label: '属性撤销与恢复', icon: Warning },
+    { to: '/admin/files', label: '全局文件', icon: Collection },
+    { to: '/admin/logs', label: '全局审计', icon: DataAnalysis },
+  ]
+
+  return [
+    { label: '工作空间', items: workspaceItems },
+    ...(auth.isAdmin.value
+      ? [{ label: '管理控制台', items: adminItems }]
+      : []),
+  ]
+})
+
+function isActive(path) {
+  return route.path === path
+}
 </script>
 
 <template>
-  <el-menu
-    :default-active="activePath"
-    :collapse="collapsed"
-    :collapse-transition="false"
-    router
-    class="side-menu"
-    @select="emit('navigate')"
-  >
-    <el-menu-item index="/dashboard">
-      <el-icon><Odometer /></el-icon>
-      <template #title>仪表盘</template>
-    </el-menu-item>
-    <el-menu-item index="/files">
-      <el-icon><Files /></el-icon>
-      <template #title>文件空间</template>
-    </el-menu-item>
-    <el-menu-item index="/logs">
-      <el-icon><Notebook /></el-icon>
-      <template #title>我的日志</template>
-    </el-menu-item>
-
-    <template v-if="auth.isAdmin.value">
-      <div v-if="!collapsed" class="menu-section-label">管理员</div>
-      <el-menu-item index="/admin/system">
-        <el-icon><Setting /></el-icon>
-        <template #title>系统初始化</template>
-      </el-menu-item>
-      <el-menu-item index="/admin/users">
-        <el-icon><UserFilled /></el-icon>
-        <template #title>用户管理</template>
-      </el-menu-item>
-      <el-menu-item index="/admin/revokes">
-        <el-icon><Warning /></el-icon>
-        <template #title>属性撤销</template>
-      </el-menu-item>
-      <el-menu-item index="/admin/files">
-        <el-icon><Collection /></el-icon>
-        <template #title>全局文件</template>
-      </el-menu-item>
-      <el-menu-item index="/admin/logs">
-        <el-icon><DataAnalysis /></el-icon>
-        <template #title>全局审计</template>
-      </el-menu-item>
-    </template>
-  </el-menu>
+  <nav class="n-sidebar-nav" aria-label="主导航">
+    <section v-for="group in groups" :key="group.label" class="n-nav-group">
+      <span v-if="!collapsed" class="n-nav-label">{{ group.label }}</span>
+      <router-link
+        v-for="item in group.items"
+        :key="item.to"
+        :to="item.to"
+        class="n-nav-link"
+        :class="{ 'is-active': isActive(item.to) }"
+        :title="collapsed ? item.label : undefined"
+        @click="emit('navigate')"
+      >
+        <span class="n-nav-icon">
+          <el-icon><component :is="item.icon" /></el-icon>
+        </span>
+        <span v-if="!collapsed" class="n-nav-text">{{ item.label }}</span>
+      </router-link>
+    </section>
+  </nav>
 </template>

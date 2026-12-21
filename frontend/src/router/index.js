@@ -59,7 +59,7 @@ const routes = [
         path: 'admin/revokes',
         name: 'admin-revokes',
         component: () => import('@/views/admin/AdminRevokesView.vue'),
-        meta: { title: '属性撤销', requiresAuth: true, requiresAdmin: true },
+        meta: { title: '属性撤销与恢复', requiresAuth: true, requiresAdmin: true },
       },
       {
         path: 'admin/files',

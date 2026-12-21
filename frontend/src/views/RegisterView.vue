@@ -84,45 +84,76 @@ onMounted(loadAttributeOptions)
 </script>
 
 <template>
-  <main class="auth-page register-page">
-    <section class="auth-context">
+  <main class="n-auth-screen">
+    <section class="n-auth-art">
       <BrandMark />
-      <div class="auth-context-copy">
-        <p class="context-index">IDENTITY & ATTRIBUTES</p>
-        <h1>用真实业务属性，定义文件访问边界。</h1>
-        <div class="security-stack">
-          <span>DEPARTMENT</span>
-          <span>RANK</span>
-          <span>ROLE</span>
+      <div class="n-auth-art-content">
+        <span class="n-auth-kicker">Create identity</span>
+        <h1>创建可验证的<br /><span>属性身份</span>。</h1>
+        <p class="n-auth-description">
+          注册后由管理员维护附加属性。部门、职级与角色共同决定你在文件空间中的访问边界。
+        </p>
+        <div class="n-auth-points">
+          <div class="n-auth-point">
+            <b>01</b>
+            <div>
+              <strong>基础属性</strong>
+              <span>用户名、部门与职级构成账号初始身份</span>
+            </div>
+          </div>
+          <div class="n-auth-point">
+            <b>02</b>
+            <div>
+              <strong>附加属性</strong>
+              <span>项目标签与保密标签由管理员按需分配</span>
+            </div>
+          </div>
+          <div class="n-auth-point">
+            <b>03</b>
+            <div>
+              <strong>动态权限</strong>
+              <span>属性变更后，文件访问结果立即重新计算</span>
+            </div>
+          </div>
+        </div>
+        <div class="n-auth-tags">
+          <span>CP-ABE</span>
+          <span>AES-256-GCM</span>
+          <span>AUDIT LOG</span>
         </div>
       </div>
-      <router-link to="/login" class="back-link">
-        <el-icon><ArrowLeft /></el-icon>
-        返回登录
-      </router-link>
+      <footer class="n-auth-art-footer">
+        <router-link to="/login" class="n-auth-back">
+          <el-icon><ArrowLeft /></el-icon>
+          返回登录
+        </router-link>
+        <span>CP-ABE KEY ISSUANCE</span>
+      </footer>
     </section>
 
-    <section class="auth-form-area">
-      <div class="auth-card register-card">
-        <div class="mobile-brand">
+    <section class="n-auth-panel">
+      <div class="n-auth-card is-register">
+        <div class="n-auth-mobile-brand">
           <BrandMark />
         </div>
-        <header class="auth-heading">
-          <p>账号注册</p>
-          <h2>创建访问身份</h2>
-        </header>
+        <span class="n-auth-eyebrow">Create account</span>
+        <h2>创建访问身份</h2>
+        <p class="n-auth-card-subtitle">填写基础信息，完成组织账号注册。</p>
 
         <el-form
           ref="formRef"
           :model="form"
           :rules="rules"
           label-position="top"
-          size="large"
           @submit.prevent="submitRegistration"
         >
-          <div class="form-grid">
+          <div class="n-auth-form-grid">
             <el-form-item label="用户名" prop="username">
-              <el-input v-model="form.username" autocomplete="username" />
+              <el-input
+                v-model="form.username"
+                autocomplete="username"
+                placeholder="请输入用户名"
+              />
             </el-form-item>
             <el-form-item label="角色属性" prop="role">
               <el-select v-model="form.role" placeholder="选择角色">
@@ -133,22 +164,6 @@ onMounted(loadAttributeOptions)
                   :value="role"
                 />
               </el-select>
-            </el-form-item>
-            <el-form-item label="密码" prop="password">
-              <el-input
-                v-model="form.password"
-                type="password"
-                show-password
-                autocomplete="new-password"
-              />
-            </el-form-item>
-            <el-form-item label="确认密码" prop="confirmPassword">
-              <el-input
-                v-model="form.confirmPassword"
-                type="password"
-                show-password
-                autocomplete="new-password"
-              />
             </el-form-item>
             <el-form-item label="部门" prop="department">
               <el-select v-model="form.department" placeholder="选择部门">
@@ -170,10 +185,28 @@ onMounted(loadAttributeOptions)
                 />
               </el-select>
             </el-form-item>
+            <el-form-item label="密码" prop="password">
+              <el-input
+                v-model="form.password"
+                type="password"
+                show-password
+                autocomplete="new-password"
+                placeholder="设置登录密码"
+              />
+            </el-form-item>
+            <el-form-item label="确认密码" prop="confirmPassword">
+              <el-input
+                v-model="form.confirmPassword"
+                type="password"
+                show-password
+                autocomplete="new-password"
+                placeholder="再次输入密码"
+              />
+            </el-form-item>
           </div>
           <el-button
             type="primary"
-            class="submit-button"
+            class="n-auth-submit"
             :loading="loading"
             :icon="ArrowRight"
             native-type="submit"
@@ -182,11 +215,12 @@ onMounted(loadAttributeOptions)
           </el-button>
         </el-form>
 
-        <footer class="auth-footer">
+        <footer class="n-auth-footer">
           <span>已有账号？</span>
           <router-link to="/login">返回登录</router-link>
         </footer>
       </div>
+      <p class="n-auth-help">注册后由管理员分配附加属性与文件访问边界</p>
     </section>
   </main>
 </template>

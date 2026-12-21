@@ -1,5 +1,11 @@
 <script setup>
-import { ArrowRight, Lock, User } from '@element-plus/icons-vue'
+import {
+  ArrowRight,
+  CircleCheck,
+  Key,
+  Lock,
+  User,
+} from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -45,45 +51,60 @@ async function submitLogin() {
 </script>
 
 <template>
-  <main class="auth-page">
-    <section class="auth-context">
+  <main class="n-auth-screen">
+    <section class="n-auth-art">
       <BrandMark />
-      <div class="auth-context-copy">
-        <p class="context-index">CLOUD ACCESS CONTROL</p>
-        <h1>文件分享，权限随属性而行。</h1>
-        <div class="security-stack">
+      <div class="n-auth-art-content">
+        <span class="n-auth-kicker">Identity &amp; attributes</span>
+        <h1>访问权限，<br />由<span>属性与策略</span>共同决定。</h1>
+        <p class="n-auth-description">
+          面向组织内部的安全文件空间。管理员分配属性，文件绑定访问策略，满足条件的成员才能查看与下载。
+        </p>
+        <div class="n-auth-flow" aria-label="属性访问流程">
+          <div class="n-auth-flow-node">
+            <el-icon><User /></el-icon>
+            <strong>用户属性</strong>
+            <span>部门 · 项目 · 密级</span>
+          </div>
+          <span class="n-auth-flow-arrow">→</span>
+          <div class="n-auth-flow-node">
+            <el-icon><Key /></el-icon>
+            <strong>访问策略</strong>
+            <span>多条件组合校验</span>
+          </div>
+          <span class="n-auth-flow-arrow">→</span>
+          <div class="n-auth-flow-node">
+            <el-icon><CircleCheck /></el-icon>
+            <strong>授权结果</strong>
+            <span>允许访问或拒绝</span>
+          </div>
+        </div>
+        <div class="n-auth-tags">
           <span>CP-ABE</span>
           <span>AES-256-GCM</span>
-          <span>MINIO</span>
+          <span>AUDIT LOG</span>
         </div>
       </div>
-      <div class="auth-visual" aria-hidden="true">
-        <div class="visual-lock">
-          <el-icon><Lock /></el-icon>
-        </div>
-        <div class="visual-line line-one" />
-        <div class="visual-line line-two" />
-        <span class="visual-node node-one">POLICY</span>
-        <span class="visual-node node-two">CIPHERTEXT</span>
-      </div>
+      <footer class="n-auth-art-footer">
+        <span>© 2026 密享云</span>
+        <span>属性驱动访问控制</span>
+      </footer>
     </section>
 
-    <section class="auth-form-area">
-      <div class="auth-card">
-        <div class="mobile-brand">
+    <section class="n-auth-panel">
+      <div class="n-auth-card">
+        <div class="n-auth-mobile-brand">
           <BrandMark />
         </div>
-        <header class="auth-heading">
-          <p>账号登录</p>
-          <h2>进入密享云</h2>
-        </header>
+        <span class="n-auth-eyebrow">Secure sign in</span>
+        <h2>登录密享云</h2>
+        <p class="n-auth-card-subtitle">使用组织账号进入受策略保护的文件空间。</p>
 
         <el-form
           ref="formRef"
           :model="form"
           :rules="rules"
           label-position="top"
-          size="large"
           @submit.prevent="submitLogin"
         >
           <el-form-item label="用户名" prop="username">
@@ -107,7 +128,7 @@ async function submitLogin() {
           </el-form-item>
           <el-button
             type="primary"
-            class="submit-button"
+            class="n-auth-submit"
             :loading="loading"
             :icon="ArrowRight"
             native-type="submit"
@@ -116,19 +137,20 @@ async function submitLogin() {
           </el-button>
         </el-form>
 
-        <div class="demo-credentials">
-          <div>
-            <span>演示账号</span>
-            <strong>demo_user / DemoPass123</strong>
-          </div>
+        <div class="n-auth-demo">
+          <span>
+            演示账号
+            <code>demo_user / DemoPass123</code>
+          </span>
           <el-button text type="primary" @click="fillDemoAccount">填入</el-button>
         </div>
 
-        <footer class="auth-footer">
+        <footer class="n-auth-footer">
           <span>还没有账号？</span>
-          <router-link to="/register">创建账号</router-link>
+          <router-link to="/register">创建身份</router-link>
         </footer>
       </div>
+      <p class="n-auth-help">登录即表示你同意组织的访问控制策略</p>
     </section>
   </main>
 </template>

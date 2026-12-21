@@ -7,13 +7,13 @@ defineProps({
 </script>
 
 <template>
-  <div class="brand-mark" :class="{ compact }">
-    <div class="brand-symbol">
+  <div class="n-brand" :class="{ compact }">
+    <span class="n-brand-symbol">
       <el-icon><Lock /></el-icon>
-    </div>
-    <div v-if="!compact" class="brand-copy">
+    </span>
+    <div v-if="!compact" class="n-brand-copy">
       <strong>密享云</strong>
-      <span>CP-ABE × AES</span>
+      <small>SECURE FILE SHARING</small>
     </div>
   </div>
 </template>

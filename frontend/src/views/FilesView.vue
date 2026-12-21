@@ -1,14 +1,21 @@
 <script setup>
-import { Download, Search, UploadFilled } from '@element-plus/icons-vue'
+import {
+  Document,
+  Download,
+  Lock,
+  Refresh,
+  Search,
+  UploadFilled,
+} from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted, reactive, ref } from 'vue'
 
-import EncryptedFileCard from '@/components/EncryptedFileCard.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import EncryptedFileCard from '@/components/EncryptedFileCard.vue'
 import { downloadFile, listFiles, uploadFile } from '@/api/files'
 import { useAttributeDictionary } from '@/stores/attributes'
 import { useAuth } from '@/stores/auth'
-import { formatFileSize, saveBlobResponse } from '@/utils/format'
+import { formatDateTime, formatFileSize, saveBlobResponse } from '@/utils/format'
 
 const UNLIMITED = '__UNLIMITED__'
 const DIMENSIONS = [
@@ -27,10 +34,17 @@ const downloadingId = ref(null)
 const selectedFile = ref(null)
 const uploadRef = ref()
 const keyword = ref('')
+const fileFilter = ref('all')
 const dimensionValues = reactive(
   Object.fromEntries(DIMENSIONS.map((dimension) => [dimension.key, []])),
 )
 
+const fileFilters = [
+  { value: 'all', label: '全部文件' },
+  { value: 'mine', label: '我的上传' },
+  { value: 'protected', label: '策略保护' },
+  { value: 'public', label: '无属性限制' },
+]
 const dimensionOptions = computed(() => dictionary.optionsByType.value)
 const restrictedDimensions = computed(() =>
   DIMENSIONS.filter(({ key }) => hasRestrictedValues(dimensionValues[key])),
@@ -42,13 +56,33 @@ const policyExpression = computed(() => {
     .map(({ key }) => buildGroup(key, dimensionValues[key]))
     .join(' AND ')
 })
+const myUploadCount = computed(
+  () => files.value.filter(
+    (file) =>
+      file.upload_uid === auth.user.value?.id
+      || file.uploader_username === auth.user.value?.username,
+  ).length,
+)
+const protectedFileCount = computed(
+  () => files.value.filter((file) => !file.is_public).length,
+)
 const filteredFiles = computed(() => {
   const query = keyword.value.trim().toLowerCase()
-  if (!query) return files.value
-  return files.value.filter((file) =>
-    [file.file_name, file.access_policy, file.uploader_username]
-      .some((value) => String(value || '').toLowerCase().includes(query)),
-  )
+  return files.value.filter((file) => {
+    const isMine =
+      file.upload_uid === auth.user.value?.id
+      || file.uploader_username === auth.user.value?.username
+    const matchesFilter =
+      fileFilter.value === 'all'
+      || (fileFilter.value === 'mine' && isMine)
+      || (fileFilter.value === 'protected' && !file.is_public)
+      || (fileFilter.value === 'public' && file.is_public)
+    const matchesKeyword =
+      !query
+      || [file.file_name, file.access_policy, file.uploader_username]
+        .some((value) => String(value || '').toLowerCase().includes(query))
+    return matchesFilter && matchesKeyword
+  })
 })
 
 onMounted(async () => {
@@ -168,123 +202,263 @@ function policyLabel(file) {
 </script>
 
 <template>
-  <div class="page-stack">
-    <PageHeader title="文件空间" caption="查看全部文件并按属性策略安全下载">
-      <el-button :icon="Download" :loading="loadingFiles" @click="loadFiles">
+  <div class="n-page-stack">
+    <PageHeader
+      eyebrow="Workspace files"
+      title="文件空间"
+      caption="上传时绑定访问策略，下载时按属性实时校验。"
+    >
+      <el-button :icon="Refresh" :loading="loadingFiles" @click="loadFiles">
         刷新
       </el-button>
     </PageHeader>
 
-    <section class="upload-panel">
-      <div class="upload-column">
-        <div class="section-heading">
-          <span class="section-number">01</span>
-          <div>
-            <h2>选择文件</h2>
-            <p>单个文件最大 20MB</p>
+    <section class="n-stats-grid">
+      <article class="n-stat-card">
+        <span class="n-stat-icon"><el-icon><Document /></el-icon></span>
+        <div class="n-stat-main">
+          <span>文件记录</span>
+          <div class="n-stat-value">
+            <strong>{{ files.length }}</strong>
+            <small>按策略实时判定</small>
           </div>
         </div>
-        <el-upload
-          ref="uploadRef"
-          drag
-          :auto-upload="false"
-          :show-file-list="false"
-          :on-change="handleFileChange"
-          class="file-dropzone"
-        >
-          <el-icon class="upload-icon"><UploadFilled /></el-icon>
-          <div class="drop-title">拖拽文件到此处，或点击选择</div>
-          <div class="drop-hint">文件将在服务端完成 AES-GCM 加密</div>
-        </el-upload>
-        <div v-if="selectedFile" class="selected-file">
-          <div>
-            <strong>{{ selectedFile.name }}</strong>
-            <span>{{ formatFileSize(selectedFile.size) }}</span>
-          </div>
-          <el-button text type="danger" @click="selectedFile = null">移除</el-button>
-        </div>
-      </div>
-
-      <div class="policy-column">
-        <div class="section-heading">
-          <span class="section-number">02</span>
-          <div>
-            <h2>访问策略</h2>
-            <p>维度内多值 OR，维度之间固定 AND</p>
+      </article>
+      <article class="n-stat-card">
+        <span class="n-stat-icon is-green"><el-icon><UploadFilled /></el-icon></span>
+        <div class="n-stat-main">
+          <span>我的上传</span>
+          <div class="n-stat-value">
+            <strong>{{ myUploadCount }}</strong>
+            <small>当前账号创建</small>
           </div>
         </div>
-
-        <div class="policy-dimensions">
-          <div v-for="dimension in DIMENSIONS" :key="dimension.key">
-            <label class="policy-field-label">{{ dimension.label }}</label>
-            <el-select
-              :model-value="dimensionValues[dimension.key]"
-              multiple
-              collapse-tags
-              collapse-tags-tooltip
-              class="full-width"
-              :placeholder="`选择${dimension.label}或无限制`"
-              @update:model-value="
-                (values) => handleDimensionChange(dimension.key, values)
-              "
-            >
-              <el-option label="无限制" :value="UNLIMITED" />
-              <el-option
-                v-for="value in dimensionOptions[dimension.key] || []"
-                :key="value"
-                :label="value"
-                :value="value"
-              />
-            </el-select>
+      </article>
+      <article class="n-stat-card">
+        <span class="n-stat-icon is-amber"><el-icon><Lock /></el-icon></span>
+        <div class="n-stat-main">
+          <span>策略保护</span>
+          <div class="n-stat-value">
+            <strong>{{ protectedFileCount }}</strong>
+            <small>需属性匹配解密</small>
           </div>
         </div>
-
-        <el-alert
-          v-if="isPublicPolicy"
-          title="该文件无属性访问限制，任意登录用户均可解密"
-          type="warning"
-          :closable="false"
-          show-icon
-          class="policy-alert"
-        />
-        <code class="policy-preview">{{ policyExpression }}</code>
-        <el-button
-          type="primary"
-          size="large"
-          class="upload-submit"
-          :loading="uploading"
-          :icon="UploadFilled"
-          @click="submitUpload"
-        >
-          加密并上传
-        </el-button>
-      </div>
+      </article>
     </section>
 
-    <section class="files-section">
-      <div class="section-bar">
-        <h2>全部文件</h2>
-        <div class="files-toolbar">
-          <el-input
-            v-model="keyword"
-            :prefix-icon="Search"
-            placeholder="搜索文件名、上传人或策略"
-            clearable
-            class="file-search"
-          />
-          <span>{{ filteredFiles.length }} 个文件</span>
+    <section class="n-files-layout">
+      <div class="n-panel n-file-panel">
+        <header class="n-panel-head">
+          <div>
+            <div class="n-panel-title">
+              <h2>文件列表</h2>
+              <span>{{ filteredFiles.length }} FILES</span>
+            </div>
+            <p>仅满足文件访问策略的用户可以成功解密下载</p>
+          </div>
+          <div class="n-toolbar">
+            <el-input
+              v-model="keyword"
+              :prefix-icon="Search"
+              placeholder="搜索文件、上传人或策略"
+              clearable
+              class="n-search"
+            />
+          </div>
+        </header>
+
+        <div class="n-tabs">
+          <button
+            v-for="filter in fileFilters"
+            :key="filter.value"
+            type="button"
+            class="n-tab"
+            :class="{ 'is-active': fileFilter === filter.value }"
+            @click="fileFilter = filter.value"
+          >
+            {{ filter.label }}
+          </button>
         </div>
+
+        <div class="n-table-desktop">
+          <div class="table-shell">
+            <el-table
+              v-loading="loadingFiles"
+              :data="filteredFiles"
+              row-key="id"
+              class="data-table n-file-table"
+              empty-text="暂无文件"
+            >
+              <el-table-column label="文件" min-width="220">
+                <template #default="{ row }">
+                  <div class="n-file-cell">
+                    <span class="n-file-icon"><el-icon><Document /></el-icon></span>
+                    <span class="n-file-meta">
+                      <strong :title="row.file_name">{{ row.file_name }}</strong>
+                      <span>{{ formatFileSize(row.file_size) }} · #{{ row.id }}</span>
+                    </span>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column label="访问策略" min-width="210">
+                <template #default="{ row }">
+                  <code
+                    class="n-policy-code"
+                    :class="{ 'is-public': row.is_public }"
+                    :title="policyLabel(row)"
+                  >
+                    {{ policyLabel(row) }}
+                  </code>
+                  <span
+                    class="n-status"
+                    :class="row.is_public ? 'is-warning' : 'is-success'"
+                  >
+                    {{ row.is_public ? '无属性限制' : '策略保护' }}
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="uploader_username" label="上传人" width="105" />
+              <el-table-column label="上传时间" width="145">
+                <template #default="{ row }">{{ formatDateTime(row.upload_time) }}</template>
+              </el-table-column>
+              <el-table-column label="操作" width="78" fixed="right">
+                <template #default="{ row }">
+                  <el-button
+                    type="primary"
+                    text
+                    :loading="downloadingId === row.id"
+                    :icon="Download"
+                    aria-label="下载文件"
+                    @click="handleDownload(row)"
+                  >
+                    下载
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </div>
+
+        <div class="n-file-mobile-list">
+          <EncryptedFileCard
+            v-for="file in filteredFiles"
+            :key="file.id"
+            :file="file"
+            :downloading="downloadingId === file.id"
+            @download="handleDownload"
+          />
+          <div v-if="!loadingFiles && !filteredFiles.length" class="n-empty">
+            <div>
+              <strong>暂无文件</strong>
+              <span>上传文件或调整筛选条件后再试</span>
+            </div>
+          </div>
+        </div>
+
+        <footer class="n-table-footer">
+          <span>当前显示 {{ filteredFiles.length }} / {{ files.length }} 个文件</span>
+          <span>下载时会再次校验属性与策略</span>
+        </footer>
       </div>
-      <div v-loading="loadingFiles" class="file-grid">
-        <EncryptedFileCard
-          v-for="file in filteredFiles"
-          :key="file.id"
-          :file="{ ...file, display_policy: policyLabel(file) }"
-          :downloading="downloadingId === file.id"
-          @download="handleDownload"
-        />
-        <el-empty v-if="!loadingFiles && !filteredFiles.length" description="暂无文件" />
-      </div>
+
+      <aside class="n-panel n-upload-card">
+        <header class="n-panel-head">
+          <div>
+            <div class="n-panel-title">
+              <h2>上传文件</h2>
+              <span>ENCRYPT</span>
+            </div>
+            <p>绑定访问策略后完成加密上传</p>
+          </div>
+          <el-icon class="n-upload-mark"><UploadFilled /></el-icon>
+        </header>
+
+        <div class="n-upload-body">
+          <div class="n-step-title">
+            <span>01</span>
+            <div>
+              <strong>选择文件</strong>
+              <small>单个文件最大 20MB</small>
+            </div>
+          </div>
+          <el-upload
+            ref="uploadRef"
+            drag
+            :auto-upload="false"
+            :show-file-list="false"
+            :on-change="handleFileChange"
+            class="n-file-dropzone"
+          >
+            <el-icon><UploadFilled /></el-icon>
+            <strong>拖拽文件到此处</strong>
+            <span>或点击选择本地文件</span>
+          </el-upload>
+          <div v-if="selectedFile" class="n-selected-file">
+            <span>
+              <strong>{{ selectedFile.name }}</strong>
+              <small>{{ formatFileSize(selectedFile.size) }}</small>
+            </span>
+            <el-button text type="danger" @click="selectedFile = null">移除</el-button>
+          </div>
+
+          <div class="n-step-title">
+            <span>02</span>
+            <div>
+              <strong>访问策略</strong>
+              <small>同维度多值 OR，不同维度 AND</small>
+            </div>
+          </div>
+          <div class="n-policy-grid">
+            <div v-for="dimension in DIMENSIONS" :key="dimension.key">
+              <label class="n-policy-label">{{ dimension.label }}</label>
+              <el-select
+                :model-value="dimensionValues[dimension.key]"
+                multiple
+                collapse-tags
+                collapse-tags-tooltip
+                class="full-width"
+                :placeholder="`${dimension.label}或无限制`"
+                @update:model-value="
+                  (values) => handleDimensionChange(dimension.key, values)
+                "
+              >
+                <el-option label="无限制" :value="UNLIMITED" />
+                <el-option
+                  v-for="value in dimensionOptions[dimension.key] || []"
+                  :key="value"
+                  :label="value"
+                  :value="value"
+                />
+              </el-select>
+            </div>
+          </div>
+
+          <el-alert
+            v-if="isPublicPolicy"
+            title="该文件无属性访问限制，任意登录用户均可解密"
+            type="warning"
+            :closable="false"
+            show-icon
+            class="n-policy-alert"
+          />
+          <div class="n-policy-preview">
+            <span>POLICY EXPRESSION</span>
+            <code>{{ policyExpression }}</code>
+          </div>
+          <el-button
+            type="primary"
+            class="n-upload-submit"
+            :loading="uploading"
+            :icon="UploadFilled"
+            @click="submitUpload"
+          >
+            加密并上传
+          </el-button>
+          <p class="n-upload-note">
+            文件将在服务端完成 AES-GCM 加密，访问策略随文件记录保存。
+          </p>
+        </div>
+      </aside>
     </section>
   </div>
 </template>
