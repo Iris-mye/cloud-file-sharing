@@ -78,7 +78,6 @@ onMounted(loadLogs)
 <template>
   <div class="n-page-stack">
     <PageHeader
-      eyebrow="Administration"
       title="全局审计"
       caption="追踪全系统的关键操作、权限记录与风险事件。"
     >

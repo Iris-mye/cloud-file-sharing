@@ -73,15 +73,42 @@ onMounted(loadDashboard)
 <template>
   <div class="n-page-stack">
     <PageHeader
-      eyebrow="Workspace overview"
-      :title="`你好，${auth.user.value?.username || '用户'}`"
-      caption="查看文件空间、访问身份和近期操作"
+      title="仪表盘"
+      caption="查看文件空间、访问身份和近期操作。"
     >
       <el-button :icon="Refresh" :loading="loading" @click="loadDashboard">刷新</el-button>
       <el-button type="primary" :icon="UploadFilled" @click="router.push('/files')">
         上传文件
       </el-button>
     </PageHeader>
+
+    <section v-if="auth.isAdmin.value" class="n-callout is-success">
+      <span class="n-callout-icon">
+        <el-icon><User /></el-icon>
+      </span>
+      <div class="n-callout-copy">
+        <strong>管理员访问范围已启用</strong>
+        <p>当前身份可查看全局文件与管理视图，普通文件访问仍按绑定策略实时校验。</p>
+        <div class="n-info-pills">
+          <span v-if="auth.user.value?.department" class="n-info-pill">
+            {{ auth.user.value.department }}
+          </span>
+          <span v-if="auth.user.value?.rank" class="n-info-pill">
+            {{ auth.user.value.rank }}
+          </span>
+          <span v-if="auth.user.value?.role" class="n-info-pill">
+            {{ auth.user.value.role }}
+          </span>
+          <span
+            v-for="item in visibleExtraAttributes"
+            :key="`${item.attr_key}:${item.attr_value}`"
+            class="n-info-pill"
+          >
+            {{ item.attr_key }}={{ item.attr_value }}
+          </span>
+        </div>
+      </div>
+    </section>
 
     <section class="n-stats-grid">
       <article class="n-stat-card">

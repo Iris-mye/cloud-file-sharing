@@ -155,7 +155,7 @@ onMounted(loadAttributeOptions)
                 placeholder="请输入用户名"
               />
             </el-form-item>
-            <el-form-item label="角色属性" prop="role">
+            <el-form-item label="角色" prop="role">
               <el-select v-model="form.role" placeholder="选择角色">
                 <el-option
                   v-for="role in roleOptions"
@@ -208,10 +208,9 @@ onMounted(loadAttributeOptions)
             type="primary"
             class="n-auth-submit"
             :loading="loading"
-            :icon="ArrowRight"
             native-type="submit"
           >
-            注册
+            注册 →
           </el-button>
         </el-form>
 

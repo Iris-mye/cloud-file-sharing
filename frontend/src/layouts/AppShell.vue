@@ -1,15 +1,12 @@
 <script setup>
 import {
-  ArrowDown,
   Expand,
   Fold,
-  FolderOpened,
-  Menu,
   SwitchButton,
   UploadFilled,
 } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import BrandMark from '@/components/BrandMark.vue'
@@ -21,18 +18,41 @@ const router = useRouter()
 const auth = useAuth()
 const collapsed = ref(false)
 const drawerVisible = ref(false)
+const isNarrow = ref(false)
+let narrowQuery = null
 const currentTitle = computed(() => route.meta.title || '密享云')
 const currentSection = computed(() =>
   route.path.startsWith('/admin') ? '管理控制台' : '工作空间',
 )
-const workspaceName = computed(
-  () => auth.user.value?.department
-    ? `${auth.user.value.department}工作空间`
-    : '组织工作空间',
-)
+const navigationLabel = computed(() => {
+  if (isNarrow.value) return '打开导航'
+  return collapsed.value ? '展开侧栏' : '收起侧栏'
+})
 const userInitial = computed(
   () => auth.user.value?.username?.slice(0, 1) || 'U',
 )
+
+function handleNarrowChange(event) {
+  isNarrow.value = event.matches
+}
+
+function toggleNavigation() {
+  if (isNarrow.value) {
+    drawerVisible.value = true
+    return
+  }
+  collapsed.value = !collapsed.value
+}
+
+onMounted(() => {
+  narrowQuery = window.matchMedia('(max-width: 980px)')
+  isNarrow.value = narrowQuery.matches
+  narrowQuery.addEventListener('change', handleNarrowChange)
+})
+
+onBeforeUnmount(() => {
+  narrowQuery?.removeEventListener('change', handleNarrowChange)
+})
 
 async function logout() {
   try {
@@ -56,36 +76,16 @@ async function logout() {
         <BrandMark :compact="collapsed" />
       </div>
 
-      <div v-if="!collapsed" class="n-workspace-switch">
-        <span class="n-workspace-icon">
-          <el-icon><FolderOpened /></el-icon>
-        </span>
-        <span class="n-workspace-copy">
-          <strong>{{ workspaceName }}</strong>
-          <span>CP-ABE 安全文件空间</span>
-        </span>
-        <el-icon class="n-workspace-chevron"><ArrowDown /></el-icon>
-      </div>
-
       <NavMenu :collapsed="collapsed" />
 
-      <div class="n-sidebar-footer">
-        <div v-if="!collapsed" class="n-sidebar-user">
+      <div v-if="!collapsed" class="n-sidebar-footer">
+        <div class="n-sidebar-user">
           <span class="n-user-avatar">{{ userInitial }}</span>
           <span class="n-sidebar-user-copy">
             <strong>{{ auth.user.value?.username }}</strong>
             <span>{{ auth.isAdmin.value ? '系统管理员' : '普通成员' }}</span>
           </span>
         </div>
-      <button
-        class="n-collapse-button"
-        type="button"
-        :aria-label="collapsed ? '展开侧栏' : '收起侧栏'"
-        @click="collapsed = !collapsed"
-      >
-        <el-icon><Expand v-if="collapsed" /><Fold v-else /></el-icon>
-          <span v-if="!collapsed">收起导航</span>
-      </button>
       </div>
     </aside>
 
@@ -93,12 +93,15 @@ async function logout() {
       <header class="n-topbar">
         <div class="n-topbar-left">
           <button
-            class="n-icon-button n-mobile-menu"
+            class="n-icon-button n-sidebar-toggle"
             type="button"
-            aria-label="打开导航"
-            @click="drawerVisible = true"
+            :aria-label="navigationLabel"
+            :title="navigationLabel"
+            @click="toggleNavigation"
           >
-            <el-icon><Menu /></el-icon>
+            <el-icon>
+              <Expand v-if="isNarrow || collapsed" /><Fold v-else />
+            </el-icon>
           </button>
           <span class="n-mobile-brand">密享云</span>
           <nav class="n-breadcrumb" aria-label="面包屑">

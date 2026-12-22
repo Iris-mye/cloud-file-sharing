@@ -127,7 +127,6 @@ onMounted(loadFiles)
 <template>
   <div class="n-page-stack">
     <PageHeader
-      eyebrow="Administration"
       title="全局文件"
       caption="查看系统内全部文件、上传者和访问策略。"
     >
@@ -158,10 +157,10 @@ onMounted(loadFiles)
       <article class="n-stat-card">
         <span class="n-stat-icon is-amber"><el-icon><Lock /></el-icon></span>
         <div class="n-stat-main">
-          <span>策略保护</span>
+          <span>今日上传</span>
           <div class="n-stat-value">
-            <strong>{{ protectedCount }}</strong>
-            <small>{{ todayUploadCount }} 个今日上传</small>
+            <strong>{{ todayUploadCount }}</strong>
+            <small>{{ protectedCount }} 个策略保护文件</small>
           </div>
         </div>
       </article>

@@ -235,7 +235,6 @@ onMounted(loadUsers)
 <template>
   <div class="n-page-stack">
     <PageHeader
-      eyebrow="Administration"
       title="用户管理"
       caption="管理用户属性、启用状态与账号生命周期。"
     >
@@ -356,21 +355,9 @@ onMounted(loadUsers)
               <span class="n-role-tag">{{ row.role }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="附加属性" min-width="210">
+          <el-table-column label="属性数量" width="100" align="center">
             <template #default="{ row }">
-              <div v-if="row.extra_attributes?.length" class="n-tag-list">
-                <el-tag
-                  v-for="tag in row.extra_attributes"
-                  :key="tag.id"
-                  size="small"
-                  :type="tag.is_revoked ? 'danger' : 'warning'"
-                  :class="{ 'is-revoked': tag.is_revoked }"
-                  effect="plain"
-                >
-                  {{ tag.attr_key }}={{ tag.attr_value }}
-                </el-tag>
-              </div>
-              <span v-else class="n-muted-cell">暂无附加属性</span>
+              <span class="n-count-pill">{{ row.extra_attributes?.length || 0 }}</span>
             </template>
           </el-table-column>
           <el-table-column label="状态" width="90">
@@ -383,41 +370,38 @@ onMounted(loadUsers)
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="注册时间" width="142">
-            <template #default="{ row }">{{ formatDateTime(row.create_time) }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="145" align="right">
+          <el-table-column label="操作" width="198" align="left">
             <template #default="{ row }">
-              <el-tooltip content="编辑用户属性" placement="top">
+              <div class="n-action-group">
                 <el-button
                   :icon="Edit"
                   text
                   type="primary"
                   :loading="detailLoadingId === row.id"
-                  aria-label="用户详情"
                   @click="openEditor(row)"
+                >
+                  查看
+                </el-button>
+                <el-button
+                  v-if="row.id !== auth.user.value?.id"
+                  text
+                  :type="row.is_enabled ? 'warning' : 'success'"
+                  :loading="statusChangingId === row.id"
+                  @click="toggleUserStatus(row)"
+                >
+                  {{ row.is_enabled ? '停用' : '启用' }}
+                </el-button>
+                <el-button
+                  v-if="row.id !== auth.user.value?.id"
+                  :icon="Delete"
+                  text
+                  type="danger"
+                  :loading="deletingId === row.id"
+                  title="删除用户"
+                  aria-label="删除用户"
+                  @click="removeUser(row)"
                 />
-              </el-tooltip>
-              <el-button
-                v-if="row.id !== auth.user.value?.id"
-                :icon="row.is_enabled ? CircleClose : CircleCheck"
-                text
-                :type="row.is_enabled ? 'warning' : 'success'"
-                :loading="statusChangingId === row.id"
-                :title="row.is_enabled ? '停用用户' : '启用用户'"
-                :aria-label="row.is_enabled ? '禁用用户' : '启用用户'"
-                @click="toggleUserStatus(row)"
-              />
-              <el-button
-                v-if="row.id !== auth.user.value?.id"
-                :icon="Delete"
-                text
-                type="danger"
-                :loading="deletingId === row.id"
-                title="删除用户"
-                aria-label="删除用户"
-                @click="removeUser(row)"
-              />
+              </div>
             </template>
           </el-table-column>
         </el-table>
@@ -450,6 +434,9 @@ onMounted(loadUsers)
             <span>{{ user.department }} · {{ user.rank }}</span>
             <span>{{ user.role }}</span>
           </div>
+          <span class="n-user-mobile-attr-count">
+            附加属性 {{ user.extra_attributes?.length || 0 }} 项
+          </span>
           <div class="n-tag-list">
             <el-tag
               v-for="tag in user.extra_attributes"

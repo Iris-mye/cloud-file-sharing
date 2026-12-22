@@ -62,19 +62,19 @@ async function submitLogin() {
         </p>
         <div class="n-auth-flow" aria-label="属性访问流程">
           <div class="n-auth-flow-node">
-            <el-icon><User /></el-icon>
+            <span class="n-auth-flow-index">01</span>
             <strong>用户属性</strong>
             <span>部门 · 项目 · 密级</span>
           </div>
           <span class="n-auth-flow-arrow">→</span>
           <div class="n-auth-flow-node">
-            <el-icon><Key /></el-icon>
+            <span class="n-auth-flow-index">02</span>
             <strong>访问策略</strong>
             <span>多条件组合校验</span>
           </div>
           <span class="n-auth-flow-arrow">→</span>
           <div class="n-auth-flow-node">
-            <el-icon><CircleCheck /></el-icon>
+            <span class="n-auth-flow-index">03</span>
             <strong>授权结果</strong>
             <span>允许访问或拒绝</span>
           </div>
@@ -126,14 +126,20 @@ async function submitLogin() {
               @keyup.enter="submitLogin"
             />
           </el-form-item>
+          <div class="n-auth-form-meta">
+            <label class="n-auth-check">
+              <input type="checkbox" checked />
+              <span>保持登录状态</span>
+            </label>
+            <span class="n-auth-secure"><i />连接已加密</span>
+          </div>
           <el-button
             type="primary"
             class="n-auth-submit"
             :loading="loading"
-            :icon="ArrowRight"
             native-type="submit"
           >
-            登录
+            登录 →
           </el-button>
         </el-form>
 

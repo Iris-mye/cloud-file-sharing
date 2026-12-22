@@ -1,17 +1,15 @@
 <script setup>
 import {
-  CirclePlus,
-  Collection,
+  Check,
+  Close,
   CopyDocument,
-  Delete,
   Lock,
-  Notebook,
+  Plus,
   Refresh,
-  Search,
   View,
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 
 import PageHeader from '@/components/PageHeader.vue'
 import {
@@ -22,6 +20,7 @@ import {
   listSystemAttributes,
   updateSystemAttributeStatus,
 } from '@/api/system'
+import { ATTRIBUTE_TYPE_LABELS } from '@/constants/attributes'
 import { useAttributeDictionary } from '@/stores/attributes'
 import { formatDateTime } from '@/utils/format'
 
@@ -33,18 +32,10 @@ const saving = ref(false)
 const masterKeyLoading = ref(false)
 const masterKeyDialogVisible = ref(false)
 const revealedMasterKey = ref('')
-const keyword = ref('')
-const addForm = reactive({
-  attribute_type: 'department',
-  attribute_value: '',
-})
-const typeLabels = {
-  department: '部门',
-  rank: '职级',
-  role: '角色',
-  proj: '项目标签',
-  secret: '保密等级',
-}
+const editingType = ref('')
+const draftAttributeValue = ref('')
+const addInputRef = ref(null)
+const typeLabels = ATTRIBUTE_TYPE_LABELS
 const groupedAttributes = computed(() =>
   Object.keys(typeLabels).map((type) => ({
     type,
@@ -52,14 +43,6 @@ const groupedAttributes = computed(() =>
     rows: attributes.value.filter((item) => item.attribute_type === type),
   })),
 )
-const filteredAttributes = computed(() => {
-  const query = keyword.value.trim().toLowerCase()
-  if (!query) return attributes.value
-  return attributes.value.filter((record) =>
-    [typeLabels[record.attribute_type], record.attribute_type, record.attribute_value]
-      .some((value) => String(value || '').toLowerCase().includes(query)),
-  )
-})
 const activeAttributeCount = computed(
   () => attributes.value.filter((record) => record.is_enabled).length,
 )
@@ -78,20 +61,38 @@ async function loadSystemPage() {
   }
 }
 
-async function addAttribute() {
-  const value = addForm.attribute_value.trim()
+function startAdd(type) {
+  editingType.value = type
+  draftAttributeValue.value = ''
+  nextTick(() => {
+    addInputRef.value?.focus()
+  })
+}
+
+function setAddInput(element) {
+  addInputRef.value = element
+}
+
+function cancelAdd() {
+  editingType.value = ''
+  draftAttributeValue.value = ''
+}
+
+async function addAttribute(type) {
+  const value = draftAttributeValue.value.trim()
   if (!value) {
     ElMessage.warning('请输入属性值')
     return
   }
+
   saving.value = true
   try {
     const record = await createSystemAttribute({
-      attribute_type: addForm.attribute_type,
+      attribute_type: type,
       attribute_value: value,
     })
     attributes.value.push(record)
-    addForm.attribute_value = ''
+    cancelAdd()
     await attributeDictionary.notifyAttributeDictionaryChanged()
     ElMessage.success('属性选项已添加')
   } finally {
@@ -162,12 +163,24 @@ onMounted(loadSystemPage)
 <template>
   <div class="n-page-stack">
     <PageHeader
-      eyebrow="Administration"
       title="系统初始化"
       caption="维护 CP-ABE 主密钥、系统信息与全局属性字典。"
     >
       <el-button :icon="Refresh" :loading="loading" @click="loadSystemPage">刷新</el-button>
     </PageHeader>
+
+    <section class="n-callout is-success">
+      <span class="n-callout-icon">OK</span>
+      <div class="n-callout-copy">
+        <strong>系统已完成初始化</strong>
+        <p>CP-ABE 主密钥、系统公钥和属性字典均已就绪，可继续维护属性定义与访问策略。</p>
+        <div class="n-info-pills">
+          <span class="n-info-pill">READY</span>
+          <span class="n-info-pill">CP-ABE</span>
+          <span class="n-info-pill">AES-256-GCM</span>
+        </div>
+      </div>
+    </section>
 
     <div v-loading="loading" class="n-admin-grid">
       <section class="n-panel">
@@ -209,7 +222,7 @@ onMounted(loadSystemPage)
                 :loading="masterKeyLoading"
                 @click="revealMasterKey"
               >
-                查看
+                显示密钥
               </el-button>
             </div>
             <code class="n-masked-key">{{ systemInfo?.master_key_masked || '—' }}</code>
@@ -228,173 +241,112 @@ onMounted(loadSystemPage)
         </div>
       </section>
 
-      <section class="n-panel">
+      <section class="n-panel n-attribute-panel">
         <header class="n-panel-head">
           <div>
             <div class="n-panel-title">
-              <h2>系统概览</h2>
-              <span>RUNTIME</span>
+              <h2>系统属性字典</h2>
+              <span>{{ attributes.length }} TAGS</span>
             </div>
-            <p>当前部署与属性字典运行状态</p>
+            <p>定义用户属性维度与可选值，变更后参与策略匹配</p>
           </div>
-          <el-icon class="n-panel-mark"><Notebook /></el-icon>
         </header>
 
-        <div class="n-kv-list">
-          <div class="n-kv-row">
-            <span>初始化状态</span>
-            <strong class="is-success">READY</strong>
-          </div>
-          <div class="n-kv-row">
-            <span>初始化时间</span>
-            <strong>{{ formatDateTime(systemInfo?.initialized_at) }}</strong>
-          </div>
-          <div class="n-kv-row">
-            <span>配对曲线</span>
-            <strong>{{ systemInfo?.pairing_group || '—' }}</strong>
-          </div>
-          <div class="n-kv-row">
-            <span>属性定义</span>
-            <strong>{{ groupedAttributes.length }} 个维度 / {{ attributes.length }} 个值</strong>
-          </div>
-          <div class="n-kv-row">
-            <span>启用属性</span>
-            <strong>{{ activeAttributeCount }} 个可用选项</strong>
-          </div>
-          <div class="n-kv-row">
-            <span>敏感操作</span>
-            <strong>写入全局审计</strong>
-          </div>
+        <div class="n-attribute-groups">
+          <section
+            v-for="group in groupedAttributes"
+            :key="group.type"
+            class="n-attribute-group"
+          >
+            <header class="n-attribute-group-head">
+              <div class="n-attribute-group-title">
+                <span class="n-attribute-type-tag">{{ group.label }}</span>
+                <code>{{ group.type }}</code>
+              </div>
+              <span class="n-attribute-group-count">{{ group.rows.length }} 项</span>
+            </header>
+            <div class="n-attribute-tag-list">
+              <div
+                v-for="record in group.rows"
+                :key="record.id"
+                class="n-attribute-chip"
+                :class="{ 'is-disabled': !record.is_enabled }"
+              >
+                <button
+                  type="button"
+                  class="n-attribute-chip-toggle"
+                  :title="record.is_enabled ? '禁用该属性' : '启用该属性'"
+                  :aria-label="`${record.is_enabled ? '禁用' : '启用'}属性 ${record.attribute_value}`"
+                  @click="toggleAttribute(record)"
+                >
+                  <span class="n-attribute-chip-dot" aria-hidden="true"></span>
+                  <span>{{ record.attribute_value }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="n-attribute-chip-remove"
+                  title="删除属性"
+                  aria-label="删除属性"
+                  @click="removeAttribute(record)"
+                >
+                  <el-icon><Close /></el-icon>
+                </button>
+              </div>
+
+              <div
+                v-if="editingType === group.type"
+                class="n-attribute-chip is-editing"
+              >
+                <input
+                  :ref="setAddInput"
+                  v-model="draftAttributeValue"
+                  class="n-attribute-inline-input"
+                  :placeholder="`添加${group.label}`"
+                  :disabled="saving"
+                  @keyup.enter="addAttribute(group.type)"
+                  @keyup.esc="cancelAdd"
+                />
+                <button
+                  type="button"
+                  class="n-attribute-chip-confirm"
+                  title="确认添加"
+                  aria-label="确认添加"
+                  :disabled="saving"
+                  @click="addAttribute(group.type)"
+                >
+                  <el-icon><Check /></el-icon>
+                </button>
+                <button
+                  type="button"
+                  class="n-attribute-chip-remove"
+                  title="取消"
+                  aria-label="取消"
+                  @click="cancelAdd"
+                >
+                  <el-icon><Close /></el-icon>
+                </button>
+              </div>
+
+              <button
+                v-else
+                type="button"
+                class="n-attribute-add-chip"
+                :aria-label="`添加${group.label}`"
+                @click="startAdd(group.type)"
+              >
+                <el-icon><Plus /></el-icon>
+                <span>添加</span>
+              </button>
+            </div>
+          </section>
         </div>
+
+        <footer class="n-table-footer n-attribute-footer">
+          <span>共 {{ attributes.length }} 个属性值</span>
+          <span>{{ activeAttributeCount }} 个已启用</span>
+        </footer>
       </section>
     </div>
-
-    <section class="n-panel">
-      <header class="n-panel-head">
-        <div>
-          <div class="n-panel-title">
-            <h2>系统属性字典</h2>
-            <span>{{ filteredAttributes.length }} DEFINITIONS</span>
-          </div>
-          <p>定义用户属性维度与可选值，变更后参与策略匹配</p>
-        </div>
-        <div class="n-toolbar">
-          <el-input
-            v-model="keyword"
-            :prefix-icon="Search"
-            placeholder="搜索属性类型或值"
-            clearable
-            class="n-search"
-          />
-        </div>
-      </header>
-
-      <div class="n-attribute-form">
-        <el-select v-model="addForm.attribute_type" class="n-attribute-type">
-          <el-option label="部门" value="department" />
-          <el-option label="职级" value="rank" />
-          <el-option label="角色" value="role" />
-          <el-option label="项目标签" value="proj" />
-          <el-option label="保密等级" value="secret" />
-        </el-select>
-        <el-input
-          v-model="addForm.attribute_value"
-          placeholder="输入新的属性值"
-          @keyup.enter="addAttribute"
-        />
-        <el-button type="primary" :icon="CirclePlus" :loading="saving" @click="addAttribute">
-          添加属性
-        </el-button>
-      </div>
-
-      <div class="n-table-desktop">
-        <el-table
-          v-loading="loading"
-          :data="filteredAttributes"
-          row-key="id"
-          class="data-table n-admin-table n-system-attribute-table"
-          empty-text="暂无系统属性"
-        >
-          <el-table-column label="属性类型" width="150">
-            <template #default="{ row }">
-              <span class="n-attribute-type-tag">{{ typeLabels[row.attribute_type] }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column prop="attribute_type" label="属性键" width="140" />
-          <el-table-column prop="attribute_value" label="属性值" min-width="180" />
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <span
-                class="n-status"
-                :class="row.is_enabled ? 'is-success' : 'is-danger'"
-              >
-                {{ row.is_enabled ? '已启用' : '已禁用' }}
-              </span>
-            </template>
-          </el-table-column>
-          <el-table-column label="启用" width="72" align="center">
-            <template #default="{ row }">
-              <el-switch
-                :model-value="row.is_enabled"
-                size="small"
-                @change="toggleAttribute(row)"
-              />
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="78" align="center">
-            <template #default="{ row }">
-              <el-button
-                text
-                type="danger"
-                :icon="Delete"
-                aria-label="删除属性"
-                @click="removeAttribute(row)"
-              />
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-
-      <div class="n-admin-mobile-list">
-        <article
-          v-for="record in filteredAttributes"
-          :key="record.id"
-          class="n-admin-mobile-card"
-        >
-          <div class="n-admin-mobile-head">
-            <div>
-              <strong>{{ record.attribute_value }}</strong>
-              <span>{{ typeLabels[record.attribute_type] }} · {{ record.attribute_type }}</span>
-            </div>
-            <span
-              class="n-status"
-              :class="record.is_enabled ? 'is-success' : 'is-danger'"
-            >
-              {{ record.is_enabled ? '已启用' : '已禁用' }}
-            </span>
-          </div>
-          <div class="n-admin-mobile-actions">
-            <el-switch
-              :model-value="record.is_enabled"
-              @change="toggleAttribute(record)"
-            />
-            <el-button
-              text
-              type="danger"
-              :icon="Delete"
-              @click="removeAttribute(record)"
-            >
-              删除
-            </el-button>
-          </div>
-        </article>
-      </div>
-
-      <footer class="n-table-footer">
-        <span>共 {{ attributes.length }} 个系统属性值</span>
-        <span>{{ activeAttributeCount }} 个已启用</span>
-      </footer>
-    </section>
 
     <el-dialog
       v-model="masterKeyDialogVisible"

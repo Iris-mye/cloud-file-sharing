@@ -77,7 +77,6 @@ onMounted(loadLogs)
 <template>
   <div class="n-page-stack">
     <PageHeader
-      eyebrow="Personal audit"
       title="我的日志"
       caption="查看当前账号的上传、下载、属性变更和访问记录。"
     >

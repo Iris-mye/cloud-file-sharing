@@ -204,13 +204,16 @@ function policyLabel(file) {
 <template>
   <div class="n-page-stack">
     <PageHeader
-      eyebrow="Workspace files"
       title="文件空间"
       caption="上传时绑定访问策略，下载时按属性实时校验。"
     >
       <el-button :icon="Refresh" :loading="loadingFiles" @click="loadFiles">
         刷新
       </el-button>
+      <a class="n-btn n-btn-primary" href="#upload-panel">
+        <el-icon><UploadFilled /></el-icon>
+        <span>上传文件</span>
+      </a>
     </PageHeader>
 
     <section class="n-stats-grid">
@@ -247,7 +250,112 @@ function policyLabel(file) {
     </section>
 
     <section class="n-files-layout">
-      <div class="n-panel n-file-panel">
+      <article id="upload-panel" class="n-panel n-upload-card">
+        <header class="n-panel-head">
+          <div>
+            <div class="n-panel-title">
+              <h2>上传文件</h2>
+              <span>ENCRYPT</span>
+            </div>
+            <p>选择文件并绑定访问策略，完成加密后上传</p>
+          </div>
+          <el-icon class="n-upload-mark"><UploadFilled /></el-icon>
+        </header>
+
+        <div class="n-upload-body">
+          <div class="n-upload-form-grid">
+            <div class="n-upload-file-side">
+              <div class="n-step-title">
+                <span>01</span>
+                <div>
+                  <strong>选择文件</strong>
+                  <small>单个文件最大 20MB</small>
+                </div>
+              </div>
+              <el-upload
+                ref="uploadRef"
+                drag
+                :auto-upload="false"
+                :show-file-list="false"
+                :on-change="handleFileChange"
+                class="n-file-dropzone"
+              >
+                <el-icon><UploadFilled /></el-icon>
+                <strong>拖拽文件到此处</strong>
+                <span>或点击选择本地文件</span>
+              </el-upload>
+              <div v-if="selectedFile" class="n-selected-file">
+                <span>
+                  <strong>{{ selectedFile.name }}</strong>
+                  <small>{{ formatFileSize(selectedFile.size) }}</small>
+                </span>
+                <el-button text type="danger" @click="selectedFile = null">移除</el-button>
+              </div>
+            </div>
+
+            <div class="n-upload-policy-side">
+              <div class="n-step-title">
+                <span>02</span>
+                <div>
+                  <strong>设置访问策略</strong>
+                  <small>同维度多值 OR，不同维度 AND</small>
+                </div>
+              </div>
+              <div class="n-policy-grid">
+                <div v-for="dimension in DIMENSIONS" :key="dimension.key">
+                  <label class="n-policy-label">{{ dimension.label }}</label>
+                  <el-select
+                    :model-value="dimensionValues[dimension.key]"
+                    multiple
+                    collapse-tags
+                    collapse-tags-tooltip
+                    class="full-width"
+                    :placeholder="`${dimension.label}或无限制`"
+                    @update:model-value="
+                      (values) => handleDimensionChange(dimension.key, values)
+                    "
+                  >
+                    <el-option label="无限制" :value="UNLIMITED" />
+                    <el-option
+                      v-for="value in dimensionOptions[dimension.key] || []"
+                      :key="value"
+                      :label="value"
+                      :value="value"
+                    />
+                  </el-select>
+                </div>
+              </div>
+
+              <el-alert
+                v-if="isPublicPolicy"
+                title="该文件无属性访问限制，任意登录用户均可解密"
+                type="warning"
+                :closable="false"
+                show-icon
+                class="n-policy-alert"
+              />
+              <div class="n-policy-preview">
+                <span>POLICY EXPRESSION</span>
+                <code>{{ policyExpression }}</code>
+              </div>
+              <el-button
+                type="primary"
+                class="n-upload-submit"
+                :loading="uploading"
+                :icon="UploadFilled"
+                @click="submitUpload"
+              >
+                加密并上传
+              </el-button>
+              <p class="n-upload-note">
+                文件将在服务端完成 AES-GCM 加密，访问策略随文件记录保存与校验。
+              </p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <section class="n-panel n-file-panel">
         <header class="n-panel-head">
           <div>
             <div class="n-panel-title">
@@ -260,14 +368,14 @@ function policyLabel(file) {
             <el-input
               v-model="keyword"
               :prefix-icon="Search"
-              placeholder="搜索文件、上传人或策略"
+              placeholder="搜索文件名、上传人或策略"
               clearable
               class="n-search"
             />
           </div>
         </header>
 
-        <div class="n-tabs">
+        <div class="n-tabs n-filter-tabs">
           <button
             v-for="filter in fileFilters"
             :key="filter.value"
@@ -289,39 +397,58 @@ function policyLabel(file) {
               class="data-table n-file-table"
               empty-text="暂无文件"
             >
-              <el-table-column label="文件" min-width="220">
+              <el-table-column label="文件" min-width="260">
                 <template #default="{ row }">
                   <div class="n-file-cell">
                     <span class="n-file-icon"><el-icon><Document /></el-icon></span>
                     <span class="n-file-meta">
                       <strong :title="row.file_name">{{ row.file_name }}</strong>
-                      <span>{{ formatFileSize(row.file_size) }} · #{{ row.id }}</span>
+                      <span>{{ formatFileSize(row.file_size) }} · {{ formatDateTime(row.upload_time) }}</span>
                     </span>
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column label="访问策略" min-width="210">
+              <el-table-column label="访问策略" min-width="230">
                 <template #default="{ row }">
-                  <code
-                    class="n-policy-code"
-                    :class="{ 'is-public': row.is_public }"
-                    :title="policyLabel(row)"
-                  >
-                    {{ policyLabel(row) }}
-                  </code>
+                  <div class="n-policy-cell">
+                    <code
+                      class="n-policy-code"
+                      :class="{ 'is-public': row.is_public }"
+                      :title="policyLabel(row)"
+                    >
+                      {{ policyLabel(row) }}
+                    </code>
+                    <span class="n-policy-type">
+                      {{
+                        row.is_public
+                          ? 'PUBLIC'
+                          : `${policyLabel(row).split(' AND ').length} CONDITIONS`
+                      }}
+                    </span>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column label="上传者" width="125">
+                <template #default="{ row }">
+                  <div class="n-owner-cell">
+                    <span class="n-mini-avatar">
+                      {{ row.uploader_username?.slice(0, 1).toUpperCase() }}
+                    </span>
+                    <span>{{ row.uploader_username }}</span>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column label="状态" width="112">
+                <template #default="{ row }">
                   <span
                     class="n-status"
-                    :class="row.is_public ? 'is-warning' : 'is-success'"
+                    :class="row.is_public ? 'is-success' : 'is-warning'"
                   >
-                    {{ row.is_public ? '无属性限制' : '策略保护' }}
+                    {{ row.is_public ? '可访问' : '需策略校验' }}
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column prop="uploader_username" label="上传人" width="105" />
-              <el-table-column label="上传时间" width="145">
-                <template #default="{ row }">{{ formatDateTime(row.upload_time) }}</template>
-              </el-table-column>
-              <el-table-column label="操作" width="78" fixed="right">
+              <el-table-column label="操作" width="86" align="right" fixed="right">
                 <template #default="{ row }">
                   <el-button
                     type="primary"
@@ -356,109 +483,10 @@ function policyLabel(file) {
         </div>
 
         <footer class="n-table-footer">
-          <span>当前显示 {{ filteredFiles.length }} / {{ files.length }} 个文件</span>
+          <span>显示 {{ filteredFiles.length }} / {{ files.length }} 个文件</span>
           <span>下载时会再次校验属性与策略</span>
         </footer>
-      </div>
-
-      <aside class="n-panel n-upload-card">
-        <header class="n-panel-head">
-          <div>
-            <div class="n-panel-title">
-              <h2>上传文件</h2>
-              <span>ENCRYPT</span>
-            </div>
-            <p>绑定访问策略后完成加密上传</p>
-          </div>
-          <el-icon class="n-upload-mark"><UploadFilled /></el-icon>
-        </header>
-
-        <div class="n-upload-body">
-          <div class="n-step-title">
-            <span>01</span>
-            <div>
-              <strong>选择文件</strong>
-              <small>单个文件最大 20MB</small>
-            </div>
-          </div>
-          <el-upload
-            ref="uploadRef"
-            drag
-            :auto-upload="false"
-            :show-file-list="false"
-            :on-change="handleFileChange"
-            class="n-file-dropzone"
-          >
-            <el-icon><UploadFilled /></el-icon>
-            <strong>拖拽文件到此处</strong>
-            <span>或点击选择本地文件</span>
-          </el-upload>
-          <div v-if="selectedFile" class="n-selected-file">
-            <span>
-              <strong>{{ selectedFile.name }}</strong>
-              <small>{{ formatFileSize(selectedFile.size) }}</small>
-            </span>
-            <el-button text type="danger" @click="selectedFile = null">移除</el-button>
-          </div>
-
-          <div class="n-step-title">
-            <span>02</span>
-            <div>
-              <strong>访问策略</strong>
-              <small>同维度多值 OR，不同维度 AND</small>
-            </div>
-          </div>
-          <div class="n-policy-grid">
-            <div v-for="dimension in DIMENSIONS" :key="dimension.key">
-              <label class="n-policy-label">{{ dimension.label }}</label>
-              <el-select
-                :model-value="dimensionValues[dimension.key]"
-                multiple
-                collapse-tags
-                collapse-tags-tooltip
-                class="full-width"
-                :placeholder="`${dimension.label}或无限制`"
-                @update:model-value="
-                  (values) => handleDimensionChange(dimension.key, values)
-                "
-              >
-                <el-option label="无限制" :value="UNLIMITED" />
-                <el-option
-                  v-for="value in dimensionOptions[dimension.key] || []"
-                  :key="value"
-                  :label="value"
-                  :value="value"
-                />
-              </el-select>
-            </div>
-          </div>
-
-          <el-alert
-            v-if="isPublicPolicy"
-            title="该文件无属性访问限制，任意登录用户均可解密"
-            type="warning"
-            :closable="false"
-            show-icon
-            class="n-policy-alert"
-          />
-          <div class="n-policy-preview">
-            <span>POLICY EXPRESSION</span>
-            <code>{{ policyExpression }}</code>
-          </div>
-          <el-button
-            type="primary"
-            class="n-upload-submit"
-            :loading="uploading"
-            :icon="UploadFilled"
-            @click="submitUpload"
-          >
-            加密并上传
-          </el-button>
-          <p class="n-upload-note">
-            文件将在服务端完成 AES-GCM 加密，访问策略随文件记录保存。
-          </p>
-        </div>
-      </aside>
+      </section>
     </section>
   </div>
 </template>
