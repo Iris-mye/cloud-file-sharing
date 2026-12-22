@@ -2,6 +2,7 @@ import base64
 import hashlib
 import io
 import json
+import logging
 import os
 import re
 import threading
@@ -21,6 +22,9 @@ POLICY_OPERATORS = re.compile(r"\b(AND|OR)\b")
 POLICY_ATTRIBUTE = re.compile(r"\b[A-Z][A-Z0-9_]*\b")
 RESERVED_TOKENS = {"AND", "OR"}
 LEGACY_MODE = "mock"
+SUPPORTED_PAIRING_GROUPS = ("BN254", "SS512")
+AUTHORITY_META_FILENAME = "charm_meta.json"
+LOGGER = logging.getLogger(__name__)
 
 
 class CpabeError(Exception):
@@ -73,13 +77,19 @@ class CpabeAuthority:
 
     def __init__(self, key_directory: str | None = None, pairing_group: str | None = None) -> None:
         self._directory = Path(key_directory or os.getenv("CPABE_KEY_DIR", "/app/data/cpabe"))
-        configured = pairing_group or os.getenv("CPABE_PAIRING_GROUP", "SS512")
-        self._group_name = configured.strip() or "SS512"
+        configured = (
+            pairing_group
+            or os.getenv("CPABE_PAIRING_GROUP", "BN254")
+        ).strip() or "BN254"
+        self._configured_group_name = configured
+        self._group_name = configured
         self._lock = threading.Lock()
         self._group = None
         self._scheme = None
         self._pk_path = self._directory / "charm_pk.b64"
         self._mk_path = self._directory / "charm_mk.b64"
+        self._meta_path = self._directory / AUTHORITY_META_FILENAME
+        self._validated = False
 
     @property
     def group(self):
@@ -98,6 +108,9 @@ class CpabeAuthority:
     def setup(self) -> None:
         with self._lock:
             if self._pk_path.is_file() and self._mk_path.is_file():
+                if not self._validated:
+                    self._adopt_persisted_group()
+                    self._validated = True
                 return
             try:
                 public_key, master_key = self.scheme.setup()
@@ -106,6 +119,100 @@ class CpabeAuthority:
             self._directory.mkdir(parents=True, exist_ok=True)
             self._write(self._pk_path, self._encode(public_key), 0o644)
             self._write(self._mk_path, self._encode(master_key), 0o600)
+            self._persist_group_metadata()
+            self._validated = True
+
+    def _adopt_persisted_group(self) -> None:
+        candidates: list[str] = []
+        metadata_group = self._read_group_metadata()
+        for candidate in (
+            metadata_group,
+            self._group_name,
+            self._configured_group_name,
+            *SUPPORTED_PAIRING_GROUPS,
+        ):
+            if not isinstance(candidate, str):
+                continue
+            normalized = candidate.strip()
+            if normalized and normalized not in candidates:
+                candidates.append(normalized)
+
+        for candidate in candidates:
+            if not self._probe_group(candidate):
+                continue
+            if candidate != self._configured_group_name:
+                LOGGER.warning(
+                    "Persisted CP-ABE authority uses pairing group %s; "
+                    "overriding configured CPABE_PAIRING_GROUP=%s",
+                    candidate,
+                    self._configured_group_name,
+                )
+            self._group_name = candidate
+            self._group = None
+            self._scheme = None
+            self._persist_group_metadata()
+            return
+
+        raise CpabeNotReadyError(
+            "持久化CP-ABE权威密钥与当前CPABE_PAIRING_GROUP不兼容；"
+            "请检查 /app/data/cpabe 下的 charm_pk.b64、charm_mk.b64 及配对曲线配置"
+        )
+
+    def _probe_group(self, group_name: str) -> bool:
+        try:
+            from charm.core.engine.util import bytesToObject
+            from charm.schemes.abenc.abenc_bsw07 import CPabe_BSW07
+            from charm.toolbox.pairinggroup import GT, PairingGroup
+
+            group = PairingGroup(group_name)
+            scheme = CPabe_BSW07(group)
+            public_key = bytesToObject(
+                base64.b64decode(self._pk_path.read_text(encoding="utf-8").strip()),
+                group,
+            )
+            master_key = bytesToObject(
+                base64.b64decode(self._mk_path.read_text(encoding="utf-8").strip()),
+                group,
+            )
+            attribute = "AUTHORITY_SELF_TEST"
+            with redirect_stdout(io.StringIO()):
+                private_key = scheme.keygen(public_key, master_key, [attribute])
+                kem = group.random(GT)
+                ciphertext = scheme.encrypt(public_key, kem, attribute)
+                recovered = scheme.decrypt(public_key, private_key, ciphertext)
+            return (
+                recovered is not False
+                and recovered is not None
+                and group.serialize(recovered) == group.serialize(kem)
+            )
+        except Exception:
+            return False
+
+    def _read_group_metadata(self) -> str | None:
+        try:
+            payload = json.loads(self._meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        group_name = payload.get("pairing_group")
+        if not isinstance(group_name, str):
+            return None
+        normalized = group_name.strip()
+        return normalized or None
+
+    def _persist_group_metadata(self) -> None:
+        payload = json.dumps(
+            {"version": 1, "pairing_group": self._group_name},
+            separators=(",", ":"),
+        )
+        try:
+            self._write(self._meta_path, payload, 0o644)
+        except OSError:
+            LOGGER.warning(
+                "Unable to write CP-ABE authority metadata at %s",
+                self._meta_path,
+            )
 
     def initialized_at(self) -> datetime:
         self.setup()

@@ -227,7 +227,17 @@ class FileService:
         record = self._db.get(FileRecord, file_id)
         if record is None:
             raise StoredFileNotFoundError()
-        aes_key = self._decrypt_aes_key(record, user)
+        try:
+            aes_key = self._decrypt_aes_key(record, user)
+        except (FileAccessDeniedError, RevokedAttributeAccessError) as exception:
+            LogService.record(
+                actor=user,
+                operation_type=OperationType.DOWNLOAD,
+                target_id=record.id,
+                client_ip=client_ip,
+                remark=f"下载被拒绝：{record.file_name} · {exception.message}",
+            )
+            raise
         encrypted_bytes = self.storage.download(record.minio_object_name)
         plaintext = self._aes.decrypt(encrypted_bytes, aes_key)
         payload = DownloadPayload(

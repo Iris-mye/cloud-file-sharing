@@ -37,6 +37,8 @@ services:
       TZ: Asia/Shanghai
       KEY_SERVICE_MODE: mock
       KEY_SERVICE_PORT: 8001
+      CPABE_KEY_DIR: /app/data/cpabe
+      CPABE_PAIRING_GROUP: ${CPABE_PAIRING_GROUP:-BN254}
     volumes:
       - cpabe_keys:/app/data/cpabe
     ports:

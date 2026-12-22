@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI, HTTPException
 
 from app.key_service import (
@@ -27,6 +29,8 @@ from app.schemas import (
     UserKeyRequest,
 )
 
+logger = logging.getLogger(__name__)
+
 app = FastAPI(
     title="CP-ABE Key Service",
     version="2.0.0",
@@ -40,7 +44,7 @@ def startup() -> None:
     try:
         initialize_authority()
     except Exception:
-        pass
+        logger.exception("CP-ABE authority initialization failed")
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])
